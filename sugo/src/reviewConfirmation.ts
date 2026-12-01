@@ -14,6 +14,7 @@ export interface ReviewConfirmationInput {
 }
 
 export function buildReviewConfirmationBlocker(input: ReviewConfirmationInput): HumanBlocker {
+  const now = Date.now();
   return {
     schemaVersion: 1,
     kind: "review_confirmation",
@@ -28,7 +29,8 @@ export function buildReviewConfirmationBlocker(input: ReviewConfirmationInput): 
       { id: "revise", label: "수정 필요", impact: "수정할 내용을 기록하고 code 단계로 돌아갑니다." },
     ],
     blockedNextStep: "review_done 확인 후 docs 단계 진행",
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(now).toISOString(),
+    autoResumeUntil: new Date(now + 10 * 60_000).toISOString(),
     reviewPacket: {
       ...(input.round ? { round: input.round } : {}),
       ...(input.report ? { report: input.report } : {}),

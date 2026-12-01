@@ -4188,7 +4188,7 @@ async function pendingDecisions() {
   const sessions = await loadAllSessions().catch(() => []);
   return sessions.flatMap((session) => {
     const gate = session.data.humanDecisionGate;
-    return gate ? [{ sessionId: session.id, featureName: session.featureName, workspace: gate.workspace, taskId: gate.taskId }] : [];
+    return gate ? [{ sessionId: session.id, featureName: session.featureName, workspace: gate.workspace, taskId: gate.taskId, ...gate.blocker.autoResumeUntil && { autoResumeUntil: gate.blocker.autoResumeUntil } }] : [];
   });
 }
 async function arrivedDecisions(pending, fetchDecision = fetchBlockerDecision) {
@@ -4210,15 +4210,20 @@ function resumeInstruction(decision) {
 function decisionsOfTranscript(pending, transcript) {
   return pending.filter((item) => transcript.includes(item.sessionId));
 }
+function isAutomaticWaitActive(item) {
+  return !item.autoResumeUntil || Date.now() < Date.parse(item.autoResumeUntil);
+}
 async function waitForDecisionOnStop(options) {
   const deadline = Date.now() + options.waitMs;
+  let own = decisionsOfTranscript(await (options.pending ?? pendingDecisions)(), options.transcript);
   for (; ; ) {
-    const own = decisionsOfTranscript(await (options.pending ?? pendingDecisions)(), options.transcript);
+    own = own.filter(isAutomaticWaitActive);
     if (own.length === 0) return null;
-    const arrived = await arrivedDecisions(own, options.fetchDecision);
+    const arrived = (await arrivedDecisions(own, options.fetchDecision)).filter(isAutomaticWaitActive);
     if (arrived.length > 0) return { decision: "block", reason: arrived.map(resumeInstruction).join("\n\n") };
-    if (Date.now() + options.pollMs > deadline) return null;
-    await new Promise((resolve) => setTimeout(resolve, options.pollMs));
+    const remaining = Math.min(deadline, ...own.map((item) => Date.parse(item.autoResumeUntil ?? "") || Infinity)) - Date.now();
+    if (remaining <= 0) return null;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(options.pollMs, remaining)));
   }
 }
 async function unseenDecisions(claudeSessionId, arrived, noticePath = join3(sugoHomeDir(), ".claude", "sugo", "decision-notices.json")) {
@@ -4270,7 +4275,7 @@ async function main(mode) {
     }
     const result = await waitForDecisionOnStop({
       transcript,
-      waitMs: Number(process.env.SUGO_DECISION_WAIT_MS ?? 59e4),
+      waitMs: Number(process.env.SUGO_DECISION_WAIT_MS ?? 6e5),
       pollMs: Number(process.env.SUGO_DECISION_POLL_MS ?? 3e3)
     });
     if (result) process.stdout.write(JSON.stringify(result));
@@ -4278,7 +4283,7 @@ async function main(mode) {
   }
   if (mode === "prompt") {
     const claudeSessionId = typeof input.session_id === "string" ? input.session_id : "unknown";
-    const fresh = await unseenDecisions(claudeSessionId, await arrivedDecisions(await pendingDecisions()));
+    const fresh = await unseenDecisions(claudeSessionId, await arrivedDecisions((await pendingDecisions()).filter(isAutomaticWaitActive)));
     if (fresh.length > 0) process.stdout.write(promptContext(fresh));
   }
 }

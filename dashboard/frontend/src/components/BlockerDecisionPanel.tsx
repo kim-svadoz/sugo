@@ -19,6 +19,20 @@ export function BlockerDecisionPanel({ userId, workspace, taskId, taskTitle, que
   round?: number;
   previousRevision?: ReviewRound;
 }) {
+  const autoResumeUntil = Date.parse(blocker?.autoResumeUntil ?? "");
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    setNow(Date.now());
+    if (!(autoResumeUntil > Date.now())) return;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= autoResumeUntil) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [autoResumeUntil]);
+  const secondsLeft = Math.max(0, Math.ceil((autoResumeUntil - now) / 1000) || 0);
+  const automatic = secondsLeft > 0;
   const [response, setResponse] = useState(decision?.response ?? "");
   const [saved, setSaved] = useState<BlockerDecision | null>(decision ?? null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +47,7 @@ export function BlockerDecisionPanel({ userId, workspace, taskId, taskTitle, que
     setReportChecked(false);
     setDiffChecked(false);
     setNoRequest(false);
-  }, [taskId]);
+  }, [taskId, blocker?.createdAt]);
   useEffect(() => {
     setResponse(decision?.response ?? "");
     setSaved(decision ?? null);
@@ -65,18 +79,43 @@ export function BlockerDecisionPanel({ userId, workspace, taskId, taskTitle, que
   const reviewEvidenceReady = reportChecked && diffChecked;
   const reviewDecisionReady = reviewEvidenceReady && (noRequest || revisionText.trim().length > 0);
 
-  async function submitReview(value: string, notice: string) {
+  async function submitReview(value: string) {
     setResponse(value);
     const savedDecision = await persist(value);
-    if (savedDecision) setDecisionNotice(notice);
+    if (savedDecision) setDecisionNotice(value === "확인, 진행" ? "승인이 저장되었습니다." : "수정 요청이 저장되었습니다.");
+  }
+
+  async function copyReviewPrompt() {
+    if (!saved || !blocker?.sessionId) return;
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(blockerResumePrompt({
+        workspace, taskId, taskTitle, question: blocker.question,
+        response: saved.response, sessionId: blocker.sessionId,
+      }));
+      setDecisionNotice("복사했습니다. 기존 또는 새 Claude 세션에 붙여넣으면 작업을 이어갈 수 있어요.");
+    } catch {
+      setError("재개 프롬프트를 복사하지 못했습니다. 다시 시도해 주세요.");
+    }
   }
 
   if (Boolean(blocker?.kind === "review_confirmation")) return <section id="review-confirmation-panel" tabIndex={-1} className="scroll-mt-6 overflow-hidden rounded-2xl border border-amber-300/30 bg-[#111721] outline-none shadow-[0_18px_50px_rgba(0,0,0,.20)] focus-visible:ring-2 focus-visible:ring-amber-200/70">
     <header className="flex items-start gap-3 border-b border-amber-200/10 bg-amber-300/[0.045] px-5 py-4">
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300/20 bg-amber-300/10 text-amber-200"><ClipboardCheck size={19} /></span>
-      <span className="min-w-0 flex-1"><span className="font-mono text-[10px] font-semibold tracking-[0.14em] text-amber-300">YOUR DECISION</span><h3 className="mt-1 text-base font-semibold text-white">{round && round > 1 ? `${round}차 작업 결과 확인` : "작업 결과 확인"}</h3><p className="mt-1 text-xs leading-5 text-slate-400">검토 자료를 확인하고 진행 또는 수정 요청을 선택하세요. 저장된 결정은 대기 중인 작업 세션에 자동으로 전달됩니다.</p></span>
+      <span className="min-w-0 flex-1"><span className="font-mono text-[10px] font-semibold tracking-[0.14em] text-amber-300">YOUR DECISION</span><h3 className="mt-1 text-base font-semibold text-white">{round && round > 1 ? `${round}차 작업 결과 확인` : "작업 결과 확인"}</h3><p className="mt-1 text-xs leading-5 text-slate-400">검토 자료를 확인하고 승인하거나 수정할 내용을 남겨 주세요.</p></span>
       <span className="shrink-0 rounded-full border border-amber-300/20 bg-amber-300/[0.07] px-2.5 py-1 text-[10px] font-semibold text-amber-200">사용자 승인 필요</span>
     </header>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 bg-slate-950/30 px-5 py-3">
+      <div>
+        <p className="text-xs font-semibold text-slate-100">{automatic ? "기존 Claude 세션 자동 재개 대기" : "재개 프롬프트로 이어가기"}</p>
+        <p className="mt-1 text-xs leading-5 text-slate-400">{automatic
+          ? "시간 안에 승인하거나 수정 요청을 보내면 대기 중인 기존 Claude 세션이 자동으로 이어서 진행합니다. 시간이 지나면 재개 프롬프트를 복사해 주세요."
+          : "자동 재개 대기가 끝났습니다. 결정을 저장한 뒤 재개 프롬프트를 복사해 기존 또는 새 Claude 세션에 붙여넣으세요."}</p>
+      </div>
+      {automatic && <span role="timer" aria-label="자동 재개 남은 시간" className="rounded-lg border border-amber-300/25 bg-amber-300/10 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-amber-100">
+        {String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:{String(secondsLeft % 60).padStart(2, "0")}
+      </span>}
+    </div>
     <div className="grid grid-cols-3 border-b border-white/[0.07] bg-black/10 px-5 py-3">
       {[{ label: "결과 확인", done: reviewEvidenceReady, active: !reviewEvidenceReady }, { label: "요청 사항", done: reviewEvidenceReady && (noRequest || revisionText.trim().length > 0), active: reviewEvidenceReady && !reviewDecisionReady }, { label: "다음 단계", done: Boolean(saved), active: reviewDecisionReady }].map((step, index) => <div key={step.label} className="flex min-w-0 items-center gap-2"><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] ${step.done ? "border-emerald-300/35 bg-emerald-300/10 text-emerald-200" : step.active ? "border-amber-300/45 bg-amber-300/10 text-amber-100" : "border-white/10 text-slate-600"}`}>{step.done ? <Check size={12} /> : index + 1}</span><span className={`text-[11px] font-semibold ${step.active ? "text-white" : step.done ? "text-emerald-200" : "text-slate-600"}`}>{step.label}</span>{index < 2 && <span className={`ml-auto h-px min-w-3 flex-1 ${step.done ? "bg-emerald-300/30" : "bg-white/[0.07]"}`} />}</div>)}
     </div>
@@ -87,7 +126,10 @@ export function BlockerDecisionPanel({ userId, workspace, taskId, taskTitle, que
         <div className="rounded-xl border border-cyan-300/20 bg-cyan-400/[0.045] p-3"><button type="button" onClick={onOpenDiff} disabled={!onOpenDiff} className="group flex w-full items-center gap-3 text-left outline-none disabled:opacity-40"><FileDiff size={17} className="text-cyan-300" /><span><strong className="block text-sm text-cyan-100">이번 변경 파일 diff 보기</strong><span className="mt-0.5 block text-[10px] text-slate-400">실제 변경된 코드와 파일 확인</span></span></button><button type="button" role="checkbox" aria-checked={diffChecked} onClick={() => setDiffChecked((value) => !value)} className={`mt-3 flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-[11px] font-semibold outline-none ${diffChecked ? "border-emerald-300/30 bg-emerald-300/10 text-emerald-200" : "border-white/10 bg-black/10 text-slate-300 hover:border-cyan-200/30"}`}><span className={`flex h-4 w-4 items-center justify-center rounded border ${diffChecked ? "border-emerald-300 bg-emerald-300 text-emerald-950" : "border-slate-500"}`}>{diffChecked && <Check size={11} />}</span>변경 파일을 확인했습니다</button></div>
       </div>{!reviewEvidenceReady && <p className="mt-2 text-[10px] text-amber-200/75">검토 항목을 모두 확인해야 다음 단계로 갈 수 있습니다.</p>}</section>
       <section className={!reviewEvidenceReady ? "pointer-events-none opacity-40" : ""}><div className="mb-2 flex items-center gap-2"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-300/10 font-mono text-[10px] text-amber-200">2</span><h4 className="text-xs font-semibold text-slate-200">요청 사항</h4></div><label className="sr-only" htmlFor="review-revision">수정 요청 내용</label><textarea id="review-revision" disabled={!reviewEvidenceReady || noRequest} value={revisionText} onChange={event => { setResponse(event.target.value); setNoRequest(false); setDecisionNotice(null); }} placeholder="예: Redis 장애 시 기존 서빙으로 전환되는 조건을 테스트에 추가해 주세요." className="min-h-24 w-full resize-y rounded-xl border border-white/10 bg-slate-950/55 p-3 text-sm text-white outline-none transition-colors placeholder:text-slate-600 focus:border-amber-300/45 focus:ring-2 focus:ring-amber-300/10 disabled:opacity-50" /><button type="button" role="checkbox" aria-checked={noRequest} disabled={!reviewEvidenceReady} onClick={() => { setNoRequest((value) => !value); setResponse(""); setDecisionNotice(null); }} className={`mt-2 flex items-center gap-2 rounded-lg border px-3 py-2 text-[11px] font-semibold ${noRequest ? "border-emerald-300/30 bg-emerald-300/10 text-emerald-200" : "border-white/10 text-slate-300"}`}><span className={`flex h-4 w-4 items-center justify-center rounded border ${noRequest ? "border-emerald-300 bg-emerald-300 text-emerald-950" : "border-slate-500"}`}>{noRequest && <Check size={11} />}</span>요청 사항 없음</button></section>
-      <section className={!reviewDecisionReady ? "opacity-40" : ""}><div className="mb-2 flex items-center gap-2"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-300/10 font-mono text-[10px] text-emerald-200">3</span><h4 className="text-xs font-semibold text-slate-200">다음 단계</h4></div>{noRequest ? <button type="button" disabled={busy || !reviewDecisionReady} onClick={() => void submitReview("확인, 진행", "승인이 저장되었습니다. 대기 중인 작업 세션이 이어서 진행합니다. 세션이 멈춰 있으면 아무 Claude 세션에서 입력하면 이어집니다.")} className="w-full rounded-xl border border-emerald-300/25 bg-emerald-400/15 px-4 py-3 text-sm font-semibold text-emerald-100 outline-none transition-colors hover:bg-emerald-400/20 focus-visible:ring-2 focus-visible:ring-emerald-200/60 disabled:opacity-50">승인하고 계속하기</button> : <button type="button" disabled={busy || !reviewDecisionReady} onClick={() => void submitReview(revisionText, "수정 요청이 저장되었습니다. 대기 중인 작업 세션이 수정 작업을 시작합니다. 세션이 멈춰 있으면 아무 Claude 세션에서 입력하면 이어집니다.")} className="w-full rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-sm font-semibold text-rose-100 outline-none transition-colors hover:bg-rose-400/[0.13] focus-visible:ring-2 focus-visible:ring-rose-200/60 disabled:opacity-40">수정 요청 보내기</button>}</section>
+      <section className={!reviewDecisionReady ? "opacity-40" : ""}><div className="mb-2 flex items-center gap-2"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-300/10 font-mono text-[10px] text-emerald-200">3</span><h4 className="text-xs font-semibold text-slate-200">다음 단계</h4></div>{noRequest ? <button type="button" disabled={busy || Boolean(saved) || !reviewDecisionReady} onClick={() => void submitReview("확인, 진행")} className="w-full rounded-xl border border-emerald-300/25 bg-emerald-400/15 px-4 py-3 text-sm font-semibold text-emerald-100 outline-none transition-colors hover:bg-emerald-400/20 focus-visible:ring-2 focus-visible:ring-emerald-200/60 disabled:opacity-50">{automatic ? "승인하고 계속하기" : "승인 저장"}</button> : <button type="button" disabled={busy || Boolean(saved) || !reviewDecisionReady} onClick={() => void submitReview(revisionText)} className="w-full rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-sm font-semibold text-rose-100 outline-none transition-colors hover:bg-rose-400/[0.13] focus-visible:ring-2 focus-visible:ring-rose-200/60 disabled:opacity-40">{automatic ? "수정 요청 보내기" : "수정 요청 저장"}</button>}</section>
+    {!automatic && saved && blocker?.sessionId && <button type="button" onClick={() => void copyReviewPrompt()} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-4 py-2 text-sm font-semibold text-cyan-100">
+      <Copy size={15} /> 재개 프롬프트 복사
+    </button>}
     {decisionNotice && <p role="status" className="rounded-lg bg-black/20 px-3 py-2 text-xs text-emerald-200">{decisionNotice}</p>}
     {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
     </div>

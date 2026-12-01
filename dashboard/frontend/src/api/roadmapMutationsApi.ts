@@ -150,6 +150,7 @@ export interface HumanBlocker {
   options: Array<{ id: string; label: string; impact: string }>;
   blockedNextStep: string;
   createdAt: string;
+  autoResumeUntil?: string;
   reviewPacket?: import("../lib/reviewConfirmation.js").ReviewPacket;
 }
 

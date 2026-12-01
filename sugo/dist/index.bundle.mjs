@@ -24937,8 +24937,8 @@ function buildTestToReviewPrompt(handoff) {
     "- \uAC80\uC99D\uC774 \uB05D\uB098\uBA74 \uD130\uBBF8\uB110\uC5D0 \uAE34 work-result\uB97C \uCD9C\uB825\uD574 \uD655\uC778\uC744 \uBB3B\uC9C0 \uB9C8\uC138\uC694.",
     "- \uC791\uC5C5 \uC694\uC57D\xB7\uBCC0\uACBD\xB7\uD14C\uC2A4\uD2B8\xB7\uC124\uACC4 \uACB0\uC815\xB7\uC54C\uB824\uC9C4 \uD55C\uACC4\uB97C reviewPacket\uC73C\uB85C \uAD6C\uC870\uD654\uD574 \uBA54\uC778 \uC5D0\uC774\uC804\uD2B8\uC5D0 \uBC18\uD658\uD558\uC138\uC694.",
     "- \uBA54\uC778 \uC5D0\uC774\uC804\uD2B8\uB294 sugo_roadmap(action:'request_review_confirmation', ...)\uC73C\uB85C reviewPacket\uC744 Dashboard\uC5D0 \uAC8C\uC2DC\uD574\uC57C \uD569\uB2C8\uB2E4.",
-    "- \uAC8C\uC2DC \uC9C1\uD6C4 sugo_roadmap(action:'wait_for_decision', ...)\uC744 \uD638\uCD9C\uD574 Dashboard \uACB0\uC815\uC744 \uAE30\uB2E4\uB9AC\uC138\uC694. awaitingHumanDecision\uC774\uBA74 \uAC19\uC740 action\uC744 \uB2E4\uC2DC \uD638\uCD9C\uD558\uC138\uC694.",
-    "- wait_for_decision\uC774 \uBC18\uD658\uD55C resumeAction\uC774 review_done\uC77C \uB54C\uB9CC review_done(userConfirmed:true)\uC744 \uD638\uCD9C\uD558\uC138\uC694.",
+    "- \uAC8C\uC2DC \uD6C4 \uCC28\uB840\uB97C \uB05D\uB0B4\uBA74 Stop \uD6C5\uC774 Console \uACB0\uC815\uC744 \uAE30\uB2E4\uB9BD\uB2C8\uB2E4. \uC7AC\uAC1C \uC548\uB0B4\uB97C \uBC1B\uC73C\uBA74 resume_with_decision\uC744 \uD638\uCD9C\uD558\uC138\uC694.",
+    "- resume_with_decision\uC774 \uBC18\uD658\uD55C resumeAction\uC774 review_done\uC77C \uB54C\uB9CC review_done(userConfirmed:true)\uC744 \uD638\uCD9C\uD558\uC138\uC694.",
     "- \uACB0\uC815\uC774 '\uC218\uC815 \uD544\uC694'\uC774\uBA74 review_done\uC744 \uD638\uCD9C\uD558\uC9C0 \uB9D0\uACE0, \uC801\uD78C \uC218\uC815 \uB0B4\uC6A9\uC744 code-agent\uC5D0 \uC804\uB2EC\uD558\uC138\uC694."
   ].join("\n");
 }
@@ -28950,7 +28950,7 @@ function errorResult4(errorCode, message) {
 
 // src/version.ts
 function currentSugoVersion() {
-  return true ? "0.75.1" : "0.0.0-dev";
+  return true ? "0.76.0" : "0.0.0-dev";
 }
 
 // src/tools/sugoDelete.ts
@@ -30531,6 +30531,7 @@ ${lines2.join("\n")}`;
 
 // src/reviewConfirmation.ts
 function buildReviewConfirmationBlocker(input) {
+  const now = Date.now();
   return {
     schemaVersion: 1,
     kind: "review_confirmation",
@@ -30545,7 +30546,8 @@ function buildReviewConfirmationBlocker(input) {
       { id: "revise", label: "\uC218\uC815 \uD544\uC694", impact: "\uC218\uC815\uD560 \uB0B4\uC6A9\uC744 \uAE30\uB85D\uD558\uACE0 code \uB2E8\uACC4\uB85C \uB3CC\uC544\uAC11\uB2C8\uB2E4." }
     ],
     blockedNextStep: "review_done \uD655\uC778 \uD6C4 docs \uB2E8\uACC4 \uC9C4\uD589",
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    createdAt: new Date(now).toISOString(),
+    autoResumeUntil: new Date(now + 10 * 6e4).toISOString(),
     reviewPacket: {
       ...input.round ? { round: input.round } : {},
       ...input.report ? { report: input.report } : {},
@@ -34295,7 +34297,7 @@ async function handleSugoRoadmap(rawArgs) {
         awaitingHumanDecision: true,
         presentation: "dashboard",
         consoleUrl: consoleState.running ? consoleState.url : void 0,
-        message: consoleState.running ? `Console(${consoleState.url})\uC758 Schedule \uB610\uB294 Agent Canvas\uC5D0\uC11C \uC791\uC5C5 \uACB0\uACFC\uB97C \uD655\uC778\uD558\uC138\uC694. \uC774\uC81C wait_for_decision\uC744 \uD638\uCD9C\uD574 \uC0AC\uC6A9\uC790 \uACB0\uC815\uC744 \uAE30\uB2E4\uB9AC\uC138\uC694.` : "Console\uC744 \uB744\uC6B0\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. /sugo:console open\uC73C\uB85C \uC5F0 \uB4A4 wait_for_decision\uC744 \uD638\uCD9C\uD574 \uC0AC\uC6A9\uC790 \uACB0\uC815\uC744 \uAE30\uB2E4\uB9AC\uC138\uC694.",
+        message: consoleState.running ? `Console(${consoleState.url})\uC758 Schedule \uB610\uB294 Agent Canvas\uC5D0\uC11C \uC791\uC5C5 \uACB0\uACFC\uB97C \uD655\uC778\uD558\uC138\uC694. \uC774\uC81C \uCC28\uB840\uB97C \uB05D\uB0B4\uBA74 Stop \uD6C5\uC774 Console \uACB0\uC815\uC744 \uAE30\uB2E4\uB9BD\uB2C8\uB2E4.` : "Console\uC744 \uB744\uC6B0\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. /sugo:console open\uC73C\uB85C \uC5F0 \uB4A4 \uCC28\uB840\uB97C \uB05D\uB0B4 Console \uACB0\uC815\uC744 \uAE30\uB2E4\uB9AC\uC138\uC694.",
         node: await getRoadmapNode(args2.workspace, args2.id)
       });
     }
@@ -34338,17 +34340,26 @@ async function handleSugoRoadmap(rawArgs) {
     }
     case "wait_for_decision": {
       if (!args2.id || !args2.sessionId) return errorResult13("ID_AND_SESSION_REQUIRED", "\uACB0\uC815 \uB300\uAE30\uC5D0\uB294 id\uC640 sessionId\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
-      const deadline = Date.now() + (args2.waitTimeoutMs ?? 25e3);
+      const session = await loadSession(args2.sessionId);
+      const gate = session.data.humanDecisionGate;
+      if (!gate || gate.workspace !== args2.workspace || gate.taskId !== args2.id) {
+        return errorResult13("HUMAN_DECISION_GATE_NOT_FOUND", "\uC774 \uC791\uC5C5\uC758 \uB300\uAE30 \uC0C1\uD0DC\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      }
+      const autoResumeUntil = Date.parse(gate.blocker.autoResumeUntil ?? "");
+      const deadline = Math.min(Date.now() + (args2.waitTimeoutMs ?? 25e3), autoResumeUntil || Infinity);
       const pollIntervalMs = args2.pollIntervalMs ?? 2e3;
       while (Date.now() < deadline) {
         const remote = await fetchBlockerDecision(args2.workspace, args2.id);
-        if (remote?.decision?.response) {
+        if (remote?.decision?.response && !(Date.now() >= autoResumeUntil)) {
           const resumed = await handleSugoRoadmap({ action: "resume_with_decision", workspace: args2.workspace, id: args2.id, sessionId: args2.sessionId });
           if (resumed.isError) return resumed;
           const payload = JSON.parse(resumed.content[0].text);
           return ok4({ ...payload, automaticResume: true });
         }
-        await new Promise((resolve17) => setTimeout(resolve17, pollIntervalMs));
+        await new Promise((resolve17) => setTimeout(resolve17, Math.max(0, Math.min(pollIntervalMs, deadline - Date.now()))));
+      }
+      if (Date.now() >= autoResumeUntil) {
+        return ok4({ automaticResumeExpired: true, message: "\uC790\uB3D9 \uC7AC\uAC1C \uB300\uAE30\uAC00 \uB05D\uB0AC\uC2B5\uB2C8\uB2E4. Console\uC5D0\uC11C \uC7AC\uAC1C \uD504\uB86C\uD504\uD2B8\uB97C \uBCF5\uC0AC\uD574 \uC785\uB825\uD558\uC138\uC694." });
       }
       return ok4({ awaitingHumanDecision: true, retryAction: "wait_for_decision" });
     }

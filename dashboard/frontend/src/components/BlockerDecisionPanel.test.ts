@@ -13,7 +13,7 @@ describe("BlockerDecisionPanel draft stability", () => {
     const source = readFileSync(new URL("./BlockerDecisionPanel.tsx", import.meta.url), "utf8");
 
     expect(source).not.toContain("}, [taskId, decision?.response, decision?.answered_at]);");
-    expect(source).toContain("}, [taskId]);");
+    expect(source).toContain("}, [taskId, blocker?.createdAt]);");
     expect(source).toContain("}, [decision?.response, decision?.answered_at]);");
   });
 });

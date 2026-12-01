@@ -86,6 +86,21 @@ describe("결정 대기 정지 훅", () => {
     expect(await waitForDecisionOnStop({ transcript: sessionId, waitMs: 50, pollMs: 10 })).toBeNull();
   });
 
+  it("검토 마감 뒤에는 저장된 결정이 있어도 자동 조회하지 않는다", async () => {
+    const { sessionId, taskId } = await blockedSession();
+    let reads = 0;
+    const result = await waitForDecisionOnStop({
+      transcript: sessionId, waitMs: 5_000, pollMs: 10,
+      pending: async () => [{
+        sessionId, taskId, featureName: "로그인", workspace: "team-a",
+        autoResumeUntil: "2026-01-01T00:00:00.000Z",
+      }],
+      fetchDecision: async () => { reads++; return null; },
+    });
+    expect(result).toBeNull();
+    expect(reads).toBe(0);
+  });
+
   it("결정을 반영해 대기가 풀린 세션은 다시 기다리지 않는다", async () => {
     const { sessionId, taskId } = await blockedSession();
     decision = { response: "승인자는 팀장입니다.", answered_by: "tester", answered_at: "2026-11-16T05:00:00.000Z" };

@@ -192,6 +192,7 @@ export interface HumanBlocker {
   options: HumanBlockerOption[];
   blockedNextStep: string;
   createdAt: string;
+  autoResumeUntil?: string;
   reviewPacket?: {
     /** 같은 세션 안에서 몇 번째 사용자 확인인지. 1부터 센다. */
     round?: number;

@@ -266,8 +266,8 @@ export async function handleSugoRoadmap(rawArgs: unknown): Promise<ToolResult> {
         presentation: "dashboard",
         consoleUrl: consoleState.running ? consoleState.url : undefined,
         message: consoleState.running
-          ? `Console(${consoleState.url})의 Schedule 또는 Agent Canvas에서 작업 결과를 확인하세요. 이제 wait_for_decision을 호출해 사용자 결정을 기다리세요.`
-          : "Console을 띄우지 못했습니다. /sugo:console open으로 연 뒤 wait_for_decision을 호출해 사용자 결정을 기다리세요.",
+          ? `Console(${consoleState.url})의 Schedule 또는 Agent Canvas에서 작업 결과를 확인하세요. 이제 차례를 끝내면 Stop 훅이 Console 결정을 기다립니다.`
+          : "Console을 띄우지 못했습니다. /sugo:console open으로 연 뒤 차례를 끝내 Console 결정을 기다리세요.",
         node: await getRoadmapNode(args.workspace, args.id),
       });
     }
@@ -310,17 +310,26 @@ export async function handleSugoRoadmap(rawArgs: unknown): Promise<ToolResult> {
     }
     case "wait_for_decision": {
       if (!args.id || !args.sessionId) return errorResult("ID_AND_SESSION_REQUIRED", "결정 대기에는 id와 sessionId가 필요합니다.");
-      const deadline = Date.now() + (args.waitTimeoutMs ?? 25_000);
+      const session = await loadSession(args.sessionId);
+      const gate = session.data.humanDecisionGate;
+      if (!gate || gate.workspace !== args.workspace || gate.taskId !== args.id) {
+        return errorResult("HUMAN_DECISION_GATE_NOT_FOUND", "이 작업의 대기 상태를 찾을 수 없습니다.");
+      }
+      const autoResumeUntil = Date.parse(gate.blocker.autoResumeUntil ?? "");
+      const deadline = Math.min(Date.now() + (args.waitTimeoutMs ?? 25_000), autoResumeUntil || Infinity);
       const pollIntervalMs = args.pollIntervalMs ?? 2_000;
       while (Date.now() < deadline) {
         const remote = await fetchBlockerDecision(args.workspace, args.id);
-        if (remote?.decision?.response) {
+        if (remote?.decision?.response && !(Date.now() >= autoResumeUntil)) {
           const resumed: ToolResult = await handleSugoRoadmap({ action: "resume_with_decision", workspace: args.workspace, id: args.id, sessionId: args.sessionId });
           if (resumed.isError) return resumed;
           const payload = JSON.parse(resumed.content[0].text) as Record<string, unknown>;
           return ok({ ...payload, automaticResume: true });
         }
-        await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+        await new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.min(pollIntervalMs, deadline - Date.now()))));
+      }
+      if (Date.now() >= autoResumeUntil) {
+        return ok({ automaticResumeExpired: true, message: "자동 재개 대기가 끝났습니다. Console에서 재개 프롬프트를 복사해 입력하세요." });
       }
       return ok({ awaitingHumanDecision: true, retryAction: "wait_for_decision" });
     }

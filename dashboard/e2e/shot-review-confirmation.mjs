@@ -1,11 +1,13 @@
+import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { E2E_UI_URL } from "../port-contract.mjs";
 
-const browser = await chromium.launch();
-const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+const browser = await chromium.launch({ executablePath: process.env.SUGO_E2E_CHROMIUM_PATH });
+const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1, permissions: ["clipboard-read", "clipboard-write"] });
 const page = await context.newPage();
+page.on("console", message => { if (message.type() === "error") console.error(message.text()); });
 page.on("pageerror", error => console.error("PAGEERROR", error.message));
 const blocker = {
   schemaVersion: 1,
@@ -22,6 +24,7 @@ const blocker = {
   ],
   blockedNextStep: "review_done 확인 후 docs 단계 진행",
   createdAt: new Date().toISOString(),
+  autoResumeUntil: new Date(Date.now() + 600_000).toISOString(),
   reviewPacket: {
     report: { schemaVersion: 1, kind: "patch", patchVersion: 1, completionGrade: "verified", summary: "빈 목록 처리와 정렬 조건을 개선했습니다.", changedFiles: ["src/todo.ts"], requirements: [{ id: "빈 목록을 처리한다", covered: true }], designDecisions: [], knownLimitations: [], verification: { test: { command: "npm test", total: 37, passed: 37, failed: 0, state: "pass" }, runtimeVerified: true, wiringVerified: true, validationVerdict: "pass" } },
     files: [{ path: "src/todo.ts", change: "modified" }],
@@ -60,9 +63,14 @@ await page.addInitScript(() => {
   localStorage.setItem("sugo_auth", JSON.stringify({ user: { id: "shotuser" }, accessToken: "fake.jwt.token", refreshToken: null, expiresAt: Date.now() + 3600000 }));
 });
 await page.route("**/health", (route) => route.fulfill({ json: { status: "ok", version: "0.15.0" } }));
-await page.route("**/api/**", (route) => {
+await page.route(url => url.pathname.startsWith("/api/"), (route) => {
   const url = route.request().url();
   if (url.includes("/api/sync/plugin-version")) return route.fulfill({ json: { version: "0.26.0" } });
+  if (url.includes("/roadmap/blocker-decision") && route.request().method() === "POST") {
+    const decision = { response: route.request().postDataJSON().response, answered_by: "shotuser", answered_at: new Date().toISOString() };
+    spec.focus_task_blocker_decision = decision;
+    return route.fulfill({ json: { ok: true, decision } });
+  }
   if (url.includes("/api/workspaces/schedule")) return route.fulfill({ json: { specs: [spec] } });
   if (url.includes("/api/schedule/commitments")) return route.fulfill({ json: { commitments: [] } });
   if (url.includes("/api/schedule/specs/archive")) return route.fulfill({ json: { specs: [] } });
@@ -73,23 +81,37 @@ await page.route("**/api/**", (route) => {
   return route.fulfill({ json: {} });
 });
 
-// Console은 상태 갱신 요청을 주기적으로 보낼 수 있다. networkidle은 화면 준비 조건이 아니다.
-await page.goto(`${E2E_UI_URL}/schedule`, { waitUntil: "domcontentloaded" });
-await page.getByText("할 일 목록 작업 결과", { exact: true }).first().click();
-await page.getByText("작업 결과 확인", { exact: true }).waitFor();
-const output = join(tmpdir(), "sugo-review-confirmation.png");
-await page.screenshot({ path: output, fullPage: false });
-console.log(output);
-await page.getByPlaceholder("수정이 필요할 때만 구체적으로 입력하세요").fill("빈 목록 문구를 다시 확인해 주세요.");
-await page.getByRole("button", { name: "승인하고 진행" }).click();
-await page.getByRole("alert").getByText("입력한 수정 요청이 있습니다.", { exact: true }).waitFor();
-await page.screenshot({ path: join(tmpdir(), "sugo-review-confirmation-warning.png"), fullPage: false });
-console.log(join(tmpdir(), "sugo-review-confirmation-warning.png"));
-const reportPromise = page.waitForEvent("popup");
-await page.getByRole("button", { name: "리뷰 보고서 HTML로 열기" }).click();
-const report = await reportPromise;
-await report.waitForLoadState();
-await report.getByText("37/37 통과", { exact: true }).first().waitFor();
-await report.screenshot({ path: join(tmpdir(), "sugo-review-report.png"), fullPage: true });
-console.log(join(tmpdir(), "sugo-review-report.png"));
+await page.clock.install();
+await page.goto(`${E2E_UI_URL}/schedule?reviewWorkspace=orders&reviewSpec=spec-review-demo`, { waitUntil: "domcontentloaded" });
+const panel = page.locator("#review-confirmation-panel");
+try {
+  await panel.getByRole("timer").waitFor({ timeout: 5000 });
+} catch (error) {
+  console.error(page.url(), (await page.locator("body").innerText()).slice(0, 1800));
+  await browser.close();
+  throw error;
+}
+await panel.getByText("보고서를 확인했습니다").click();
+await panel.getByText("변경 파일을 확인했습니다").click();
+await panel.getByRole("checkbox", { name: "요청 사항 없음" }).click();
+assert.equal(await panel.getByRole("button", { name: "승인하고 계속하기" }).isEnabled(), true);
+const activeShot = join(tmpdir(), "sugo-review-confirmation-active.png");
+await page.screenshot({ path: activeShot });
+console.log(activeShot);
+
+await page.clock.fastForward(600_000);
+await panel.getByRole("button", { name: "승인 저장" }).waitFor();
+assert.equal(await panel.getByRole("timer").count(), 0);
+await panel.getByRole("checkbox", { name: "요청 사항 없음" }).click();
+await panel.getByRole("textbox", { name: "수정 요청 내용" }).fill("빈 목록 문구를 다시 확인해 주세요.");
+await panel.getByRole("button", { name: "수정 요청 저장" }).click();
+await panel.getByRole("button", { name: "재개 프롬프트 복사" }).click();
+await panel.getByText("복사했습니다.", { exact: false }).waitFor();
+const prompt = await page.evaluate(() => navigator.clipboard.readText());
+assert.match(prompt, /빈 목록 문구를 다시 확인해 주세요/);
+assert.match(prompt, /resume_with_decision/);
+assert.match(prompt, /응답의 resumeAction/);
+const expiredShot = join(tmpdir(), "sugo-review-confirmation-expired.png");
+await page.screenshot({ path: expiredShot });
+console.log(expiredShot);
 await browser.close();

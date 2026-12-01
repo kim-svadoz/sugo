@@ -14,7 +14,7 @@ Run the Sugo patch pipeline. Input: $ARGUMENTS
    - Reuse the existing Run and record `patchInfo` with parentTaskId, patchVersion, and seed.
    - Store seed under `## 사용자 지시(seed)` in work-result.
    - Sync lineage to Dashboard.
-   - After review-agent returns evidence, do not use Claude's own choice prompt. Publish summary and code artifacts with `request_review_confirmation`, then wait with `wait_for_decision`. Do not call `review_done` until the Dashboard decision `확인, 진행` is verified.
+   - After review-agent returns evidence, do not use Claude's own choice prompt. Publish summary and code artifacts with `request_review_confirmation`, then end the turn so the Stop hook can wait. Follow a resume instruction with `resume_with_decision`. Do not call `review_done` until the Dashboard decision `확인, 진행` is verified.
 3. Limit this patch PRD to the delta. Infer commit type and version.
 
 ## Rules

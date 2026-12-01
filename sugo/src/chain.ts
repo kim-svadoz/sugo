@@ -60,8 +60,8 @@ function buildTestToReviewPrompt(handoff: ChainHandoff): string {
     "- 검증이 끝나면 터미널에 긴 work-result를 출력해 확인을 묻지 마세요.",
     "- 작업 요약·변경·테스트·설계 결정·알려진 한계를 reviewPacket으로 구조화해 메인 에이전트에 반환하세요.",
     "- 메인 에이전트는 sugo_roadmap(action:'request_review_confirmation', ...)으로 reviewPacket을 Dashboard에 게시해야 합니다.",
-    "- 게시 직후 sugo_roadmap(action:'wait_for_decision', ...)을 호출해 Dashboard 결정을 기다리세요. awaitingHumanDecision이면 같은 action을 다시 호출하세요.",
-    "- wait_for_decision이 반환한 resumeAction이 review_done일 때만 review_done(userConfirmed:true)을 호출하세요.",
+    "- 게시 후 차례를 끝내면 Stop 훅이 Console 결정을 기다립니다. 재개 안내를 받으면 resume_with_decision을 호출하세요.",
+    "- resume_with_decision이 반환한 resumeAction이 review_done일 때만 review_done(userConfirmed:true)을 호출하세요.",
     "- 결정이 '수정 필요'이면 review_done을 호출하지 말고, 적힌 수정 내용을 code-agent에 전달하세요.",
   ].join("\n");
 }
