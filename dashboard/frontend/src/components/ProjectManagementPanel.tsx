@@ -106,6 +106,7 @@ export function ProjectManagementPanel() {
                           className="flex shrink-0 items-center gap-1.5 rounded px-2 py-2 text-xs text-[var(--color-text-muted)] hover:bg-white/5">
                           관리 <ChevronDown size={14} className={expanded ? "rotate-180" : ""} />
                         </button>
+                        <button type="button" disabled={busy} onClick={() => { setExpandedProject(null); open(project.project_path, "remove"); }} className="settings-action settings-action-danger settings-action-compact gap-1"><Trash2 size={12} />등록 제거</button>
                       </div>
                       {active === "move" && <div className="mt-3 space-y-3 border-l-2 border-cyan-300/30 pl-4">
                         <p className="text-[11px] text-[var(--color-text-muted)]">새 경로에 같은 도메인으로 규칙을 적용하고, 이전 경로에 폴더가 남아 있으면 그곳의 Sugo 파일을 지웁니다.</p>
@@ -122,14 +123,11 @@ export function ProjectManagementPanel() {
                           <p className="text-xs text-[var(--color-text-muted)]">등록된 폴더에 Sugo 규칙을 다시 적용하고 누락된 설정을 복구해요.</p>
                           <button type="button" disabled={busy} onClick={() => void refreshProject(project)} className="settings-action settings-action-secondary settings-action-compact gap-1"><RefreshCw size={12} />Sugo 설정 갱신</button>
                         </div>
-                        <div className="flex justify-end py-3">
-                          <button type="button" disabled={busy} onClick={() => open(project.project_path, "remove")} className="settings-action settings-action-danger settings-action-compact gap-1"><Trash2 size={12} />등록 제거</button>
-                        </div>
+                      </div>}
                       {active === "remove" && <div className="mt-3 space-y-2 border-l-2 border-rose-300/40 pl-4">
                         <p className="text-xs font-semibold text-rose-200">{projectName(project.project_path)}를 Sugo에서 뺍니다.</p>
                         <p className="text-[11px] leading-5 text-[var(--color-text-muted)]">{SUGO_FILES_NOTICE}</p>
                         <div className="flex items-center gap-2"><button type="button" disabled={busy} onClick={() => void apply()} className="settings-action settings-action-danger settings-action-compact gap-1"><Trash2 size={12} />{busy ? "제거 중…" : "제거"}</button><button type="button" disabled={busy} onClick={() => setMode(null)} className="settings-action settings-action-secondary settings-action-compact">취소</button></div>
-                      </div>}
                       </div>}
                     </div>;
                   })}

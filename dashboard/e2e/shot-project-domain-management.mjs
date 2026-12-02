@@ -41,6 +41,9 @@ try {
   await page.getByRole("button", { name: "orders-api 경로 수정" }).click();
   await page.getByRole("textbox", { name: "새 프로젝트 경로" }).waitFor();
   await page.getByRole("button", { name: "취소", exact: true }).click();
+  await page.getByRole("button", { name: "등록 제거", exact: true }).click();
+  await page.getByText("orders-api를 Sugo에서 뺍니다.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "취소", exact: true }).click();
   await page.getByRole("button", { name: "orders-api 관리" }).click();
   await updateButton.click();
   await page.getByRole("status").filter({ hasText: "orders-api의 Sugo 설정과 규칙을 업데이트했습니다." }).waitFor();
