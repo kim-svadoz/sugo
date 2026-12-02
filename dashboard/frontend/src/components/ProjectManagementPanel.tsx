@@ -1,3 +1,4 @@
+import { SettingsSwitch } from "./SettingsSwitch.js";
 import { ChevronDown, FolderGit2, FolderOpen, FolderPen, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { getProjectIntegrations, moveProject, removeProject, saveProjectVerificationPolicy, selectNativeProjectDirectory, updateProject, type ProjectIntegration } from "../api/projectIntegrationsApi.js";
@@ -114,11 +115,16 @@ export function ProjectManagementPanel() {
                         <div className="flex items-center gap-2"><button type="button" disabled={busy || !draft.trim() || draft.trim() === project.project_path} onClick={() => void apply()} className="settings-action settings-action-primary settings-action-compact">{busy ? "적용 중…" : "경로 변경"}</button><button type="button" disabled={busy} onClick={() => setMode(null)} className="settings-action settings-action-secondary settings-action-compact">취소</button></div>
                       </div>}
                       {expanded && <div className="mb-2 mt-1 divide-y divide-white/[0.08] rounded-lg border border-white/[0.08] bg-white/[0.025] px-3">
-                        <label className="flex items-center justify-between gap-3 py-3">
-                          <span><span className="block text-xs font-semibold">요구사항 테스트 확인 (REQ 커버리지)</span>
-                            <span className="mt-1 block text-xs text-[var(--color-text-muted)]">켜면 테스트 단계에서 PRD의 요구사항별 검증 결과를 제출해야 다음 단계로 넘어갈 수 있어요.</span></span>
-                          <input type="checkbox" className="accent-cyan-400" checked={Boolean(project.integration_gate_enforced)} disabled={busy} onChange={() => void toggleCoverageGate(project)} />
-                        </label>
+                        <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                          <p className="min-w-0 flex-1 basis-64 text-xs leading-5 text-[var(--color-text-muted)]">
+                            켜면 작업을 진행하기 전에, 명세서에 적힌 각 요구사항을 테스트로 확인한 결과를 제출해야 합니다.
+                          </p>
+                          <div className="flex shrink-0 items-center gap-3">
+                            <span className="text-xs text-[var(--color-text)]">REQ 커버리지</span>
+                            <SettingsSwitch checked={Boolean(project.integration_gate_enforced)} label="REQ 커버리지" disabled={busy}
+                              onToggle={() => void toggleCoverageGate(project)} />
+                          </div>
+                        </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 py-3">
                           <p className="text-xs text-[var(--color-text-muted)]">등록된 폴더에 Sugo 규칙을 다시 적용하고 누락된 설정을 복구해요.</p>
                           <button type="button" disabled={busy} onClick={() => void refreshProject(project)} className="settings-action settings-action-secondary settings-action-compact gap-1"><RefreshCw size={12} />Sugo 설정 갱신</button>

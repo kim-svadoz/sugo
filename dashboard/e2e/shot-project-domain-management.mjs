@@ -47,7 +47,7 @@ try {
   await page.getByRole("button", { name: "orders-api 관리" }).click();
   await updateButton.click();
   await page.getByRole("status").filter({ hasText: "orders-api의 Sugo 설정과 규칙을 업데이트했습니다." }).waitFor();
-  await page.locator("#integration-project-manage input[type=checkbox]:checked").waitFor();
+  await page.locator("#integration-project-manage [role=switch][aria-checked=true]").waitFor();
   await page.locator("#integration-project-manage").screenshot({ path: join(tmpdir(), "sugo-project-update.png") });
 
   await page.goto(`${E2E_UI_URL}/sessions?workspace=old-orders`);

@@ -1,3 +1,4 @@
+import { SettingsSwitch } from "./SettingsSwitch.js";
 import { useEffect, useState } from "react";
 import { getHarnessFeature, setHarnessFeature } from "../api/harnessFeatureApi.js";
 import { cn } from "../lib/utils.js";
@@ -35,9 +36,7 @@ export function HarnessFeaturePanel() {
         </div>
         <div className="flex items-center gap-3">
           <span className={cn("text-[11px]", saving ? "text-slate-400" : enabled ? "text-cyan-200" : "text-slate-500")}>{saving ? "반영 중" : enabled ? "켜짐" : "꺼짐"}</span>
-          <button type="button" role="switch" aria-checked={enabled} aria-label="프로젝트 하네스 사용" disabled={loading || saving} onClick={() => void toggle()} className={cn("relative h-6 w-11 border transition-colors disabled:opacity-40", enabled ? "border-cyan-300/60 bg-cyan-400/25" : "border-white/15 bg-white/[0.04]")}>
-            <span className={cn("absolute top-[3px] h-4 w-4 transition-all", enabled ? "left-[23px] bg-cyan-200" : "left-[3px] bg-slate-500")} />
-          </button>
+          <SettingsSwitch checked={enabled} label="프로젝트 하네스 사용" disabled={loading || saving} onToggle={() => void toggle()} />
         </div>
       </div>
     </div>
