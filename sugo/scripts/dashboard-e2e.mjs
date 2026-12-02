@@ -29,7 +29,7 @@ const settingsPath = join(home, ".claude", "sugo", "settings.json");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const health = () => fetch(`${base}/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json(), () => null);
 const statePid = () => (existsSync(join(dashDir, "server.json")) ? readJson(join(dashDir, "server.json")).pid : null);
-const runHook = (pluginDir) => spawnSync(process.execPath, [join(pluginDir, "dist", "dashboard-start.mjs")], { env, encoding: "utf8" });
+const runHook = (pluginDir) => spawnSync(process.execPath, [join(pluginDir, "dist", "dashboard-start.mjs")], { cwd: root, env, encoding: "utf8" });
 const api = (path, init = {}) => {
   const { apiToken } = readJson(settingsPath).dashboard;
   return fetch(`${base}${path}`, { ...init, headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json", ...init.headers } });
@@ -106,6 +106,14 @@ try {
   const added = await mcp.call("sugo_add", { projectPath: project, workspace: "e2e-ws" });
   const synced = await waitFor("workspace sync", async () => (await (await api("/api/workspaces")).json()).workspaces?.some((w) => w.name === "e2e-ws"));
   check("sugo 동기화가 대시보드에 도달한다", added.ok !== false && Boolean(synced));
+
+  const updatedProject = await api("/api/project-integrations/update", {
+    method: "POST",
+    body: JSON.stringify({ projectPath: added.projectPath ?? project, workspace: "e2e-ws" }),
+  });
+  const updateResult = await updatedProject.json();
+  check("독립 Console에서 Plugin 등록 엔진으로 기존 프로젝트를 업데이트한다",
+    updatedProject.status === 200 && updateResult.ok === true, JSON.stringify(updateResult));
 
   // 4. Weekly: weekly가 플러그인 토큰으로 올린 보고서가 본인에게만 보인다.
   const report = { start: "2026-10-05", end: "2026-10-11", generatedAt: "2026-10-16T10:24:00+09:00", report: { headline: ["요약"], topics: [{ title: "주제", workspace: "ws", category: "기능", one_line: "한 줄", done: ["추가"], results: [], todo: [] }], next_week: [], blocked: [], last_week_plan: [] } };

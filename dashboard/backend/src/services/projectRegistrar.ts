@@ -17,8 +17,11 @@ export type ProjectRegistrar = (input: ProjectRegistrationInput) => Promise<Proj
 
 async function registrarPath(): Promise<string> {
   const configured = process.env.SUGO_PROJECT_REGISTRAR_PATH;
+  // The Plugin launcher already passes its installation root to independent Console runtimes.
+  const pluginRoot = process.env.SKILLS_PATH;
   const candidates = [
     configured,
+    pluginRoot ? resolve(pluginRoot, "dist", "dashboard-register.mjs") : undefined,
     fileURLToPath(new URL("../dist/dashboard-register.mjs", import.meta.url)),
     resolve(process.cwd(), "../../sugo/dist/dashboard-register.mjs"),
     resolve(process.cwd(), "sugo/dist/dashboard-register.mjs"),
