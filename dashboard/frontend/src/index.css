@@ -531,7 +531,7 @@ button:disabled, button[disabled], [aria-disabled="true"] { cursor: not-allowed;
 }
 .settings-field:focus { outline: none; border-color: rgba(103, 232, 249, 0.45); }
 .settings-field::placeholder { color: var(--color-text-dim); }
-.integration-workbench button { min-height: 38px; }
+.integration-workbench button:not(.settings-switch) { min-height: 38px; }
 .integration-workbench input[type="text"],
 .integration-workbench input[type="password"],
 .integration-workbench input[type="number"],

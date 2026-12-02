@@ -18,6 +18,7 @@ try {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/git-connections") return route.fulfill({ json: { providers: [], connections: [] } });
     if (pathname === "/api/integration-features") return route.fulfill({ json: { aws: true, pr: true, apm: true, planningDocs: true } });
+    if (pathname === "/api/harness-feature") return route.fulfill({ json: { enabled: true, projectCount: 1 } });
     if (pathname === "/api/tokens") return route.fulfill({ json: { tokens: [] } });
     if (pathname === "/api/project-integrations/update") {
       assert.deepEqual(route.request().postDataJSON(), { projectPath: project.project_path, workspace: "orders" });
@@ -47,8 +48,15 @@ try {
   await page.getByRole("button", { name: "orders-api 관리" }).click();
   await updateButton.click();
   await page.getByRole("status").filter({ hasText: "orders-api의 Sugo 설정과 규칙을 업데이트했습니다." }).waitFor();
-  await page.locator("#integration-project-manage [role=switch][aria-checked=true]").waitFor();
+  const coverage = page.getByRole("switch", { name: "REQ 커버리지", checked: true });
+  const switchHeight = control => control.evaluate(element => Math.round(Number.parseFloat(getComputedStyle(element).height)));
+  assert.equal(await switchHeight(coverage), 16);
   await page.locator("#integration-project-manage").screenshot({ path: join(tmpdir(), "sugo-project-update.png") });
+
+  await page.goto(`${E2E_UI_URL}/preferences?tab=harness`);
+  const harness = page.getByRole("switch", { name: "프로젝트 하네스 사용", checked: true });
+  assert.equal(await switchHeight(harness), 16);
+  await page.screenshot({ path: join(tmpdir(), "sugo-harness-switch.png") });
 
   await page.goto(`${E2E_UI_URL}/sessions?workspace=old-orders`);
   const deleteButton = page.getByRole("button", { name: "도메인 삭제" });
