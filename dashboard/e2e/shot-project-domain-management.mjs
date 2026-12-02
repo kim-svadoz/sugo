@@ -19,6 +19,7 @@ try {
     if (pathname === "/api/git-connections") return route.fulfill({ json: { providers: [], connections: [] } });
     if (pathname === "/api/integration-features") return route.fulfill({ json: { aws: true, pr: true, apm: true, planningDocs: true } });
     if (pathname === "/api/harness-feature") return route.fulfill({ json: { enabled: true, projectCount: 1 } });
+    if (pathname === "/api/weekly/reports/settings/current") return route.fulfill({ json: { enabled: true, weekday: 5, hour: 17, minute: 0, model: "default", extraRepositories: [], tokenConfigured: false } });
     if (pathname === "/api/tokens") return route.fulfill({ json: { tokens: [] } });
     if (pathname === "/api/project-integrations/update") {
       assert.deepEqual(route.request().postDataJSON(), { projectPath: project.project_path, workspace: "orders" });
@@ -57,6 +58,11 @@ try {
   const harness = page.getByRole("switch", { name: "프로젝트 하네스 사용", checked: true });
   assert.equal(await switchHeight(harness), 16);
   await page.screenshot({ path: join(tmpdir(), "sugo-harness-switch.png") });
+
+  await page.goto(`${E2E_UI_URL}/preferences?tab=weekly`);
+  const weekly = page.getByRole("switch", { name: "자동 주간 정리 사용", checked: true });
+  assert.equal(await switchHeight(weekly), 16);
+  await page.screenshot({ path: join(tmpdir(), "sugo-weekly-switch.png") });
 
   await page.goto(`${E2E_UI_URL}/sessions?workspace=old-orders`);
   const deleteButton = page.getByRole("button", { name: "도메인 삭제" });

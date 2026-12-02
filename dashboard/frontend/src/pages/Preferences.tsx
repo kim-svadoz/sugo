@@ -1,3 +1,4 @@
+import { SettingsSwitch } from "../components/SettingsSwitch.js";
 import { CalendarClock, Check, ChevronDown, CloudSun, Copy, KeyRound, MapPin, MonitorCog, PlugZap, Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -89,9 +90,7 @@ export function Preferences() {
         <p className="text-xs leading-5 text-[var(--color-text-muted)]">{weekly.enabled ? "완료 기록을 한 주 단위로 묶어 Weekly에 남깁니다. 아래에서 일정과 실행 토큰을 정하고 저장하면 예약에 적용됩니다." : "자동으로 만들지 않습니다. 필요할 때 /sugo:weekly로 직접 만들 수 있습니다."}</p>
         <div className="flex items-center gap-3">
           <span className={cn("text-[11px]", weekly.enabled ? "text-cyan-200" : "text-slate-500")}>{weekly.enabled ? "켜짐" : "꺼짐"}</span>
-          <button type="button" role="switch" aria-checked={weekly.enabled} aria-label="자동 주간 정리 사용" onClick={toggleWeekly} className={cn("relative h-6 w-11 border transition-colors", weekly.enabled ? "border-cyan-300/60 bg-cyan-400/25" : "border-white/15 bg-white/[0.04]")}>
-            <span className={cn("absolute top-[3px] h-4 w-4 transition-all", weekly.enabled ? "left-[23px] bg-cyan-200" : "left-[3px] bg-slate-500")} />
-          </button>
+          <SettingsSwitch checked={weekly.enabled} label="자동 주간 정리 사용" onToggle={toggleWeekly} />
         </div>
       </div>
       {!weekly.enabled ? (weeklySaved || weeklyError) && <p className={cn("mt-3 text-xs", weeklyError ? "text-rose-300" : "text-emerald-300")}>{weeklyError || "자동 정리를 껐습니다."}</p> : <div className="mt-6 grid gap-8 lg:grid-cols-2">

@@ -117,7 +117,7 @@ export function ProjectManagementPanel() {
                       {expanded && <div className="mb-2 mt-1 divide-y divide-white/[0.08] rounded-lg border border-white/[0.08] bg-white/[0.025] px-3">
                         <div className="flex flex-wrap items-center justify-between gap-3 py-3">
                           <p className="min-w-0 flex-1 basis-64 text-xs leading-5 text-[var(--color-text-muted)]">
-                            켜면 작업을 진행하기 전에, 명세서에 적힌 각 요구사항을 테스트로 확인한 결과를 제출해야 합니다.
+                            리뷰 전에 제품 명세(PRD)의 수락 기준과 응답 필드가 테스트로 검증됐는지 확인합니다.
                           </p>
                           <div className="flex shrink-0 items-center gap-3">
                             <span className="text-xs text-[var(--color-text)]">REQ 커버리지</span>
