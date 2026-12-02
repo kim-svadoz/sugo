@@ -124,7 +124,11 @@ async function fetchWithTimeout(url: string, timeoutMs = 5_000): Promise<Respons
 
 export async function fetchConsoleRuntimeRelease(manifestUrl = process.env.SUGO_CONSOLE_RUNTIME_MANIFEST_URL || DEFAULT_CONSOLE_RUNTIME_MANIFEST_URL): Promise<ConsoleRuntimeRelease | null> {
   try {
-    const response = await fetchWithTimeout(manifestUrl);
+    const url = new URL(manifestUrl);
+    if (manifestUrl === DEFAULT_CONSOLE_RUNTIME_MANIFEST_URL) {
+      url.searchParams.set("check", String(Date.now()));
+    }
+    const response = await fetchWithTimeout(url.href);
     if (!response.ok) return null;
     const release: unknown = await response.json();
     return validRelease(release) ? release : null;

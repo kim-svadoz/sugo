@@ -71,7 +71,7 @@ export function ProjectManagementPanel() {
       await saveProjectVerificationPolicy(project.project_path, enabled);
       setDone(enabled ? `${projectName(project.project_path)}의 REQ 커버리지 게이트를 켰습니다.` : `${projectName(project.project_path)}의 REQ 커버리지 게이트를 껐습니다. 보고서에는 매핑 없음으로 표시됩니다.`);
       await load();
-    } catch (cause) { setError(cause instanceof Error && cause.message.endsWith("409") ? "REQ 커버리지 설정을 저장하지 못했습니다. 프로젝트 업데이트로 Sugo 설정을 복구한 뒤 다시 시도하세요." : String(cause)); }
+    } catch (cause) { setError(cause instanceof Error && cause.message.endsWith("409") ? "REQ 커버리지 설정을 저장하지 못했습니다. Sugo 설정 갱신으로 복구한 뒤 다시 시도하세요." : String(cause)); }
     finally { setBusy(false); }
   };
 
@@ -89,32 +89,42 @@ export function ProjectManagementPanel() {
                     const active = mode?.path === project.project_path ? mode.kind : null;
                     const expanded = expandedProject === project.project_path;
                     return <div key={project.project_path} className="py-2">
-                      <button type="button" aria-expanded={expanded} disabled={busy}
-                        onClick={() => { setExpandedProject(expanded ? null : project.project_path); setMode(null); setError(""); setDone(""); }}
-                        className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-white/5">
+                      <div className="flex items-center gap-3 px-2 py-2">
                         <FolderGit2 size={16} className="shrink-0 text-cyan-200/80" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold text-[var(--color-text)]">{projectName(project.project_path)}</span>
-                          <span className="block break-all font-mono text-[11px] text-[var(--color-text-muted)]">{project.project_path}</span>
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
-                          관리 <ChevronDown size={14} className={expanded ? "rotate-180" : ""} />
-                        </span>
-                      </button>
-                      {expanded && <div className="mb-2 mt-1 space-y-3 rounded-lg border border-white/[0.08] bg-white/[0.025] p-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="mr-auto flex items-center gap-2 text-xs text-[var(--color-text)]">
-                            <input type="checkbox" className="accent-cyan-400" checked={Boolean(project.integration_gate_enforced)} disabled={busy} onChange={() => void toggleCoverageGate(project)} />REQ 커버리지
-                          </label>
-                        <button type="button" disabled={busy} onClick={() => void refreshProject(project)} title="등록 경로의 Sugo 설정과 규칙을 갱신합니다" className="settings-action settings-action-secondary settings-action-compact gap-1"><RefreshCw size={12} />프로젝트 업데이트</button>
-                        <button type="button" disabled={busy} onClick={() => open(project.project_path, "move")} className="settings-action settings-action-secondary settings-action-compact gap-1"><FolderPen size={12} />경로 변경</button>
-                        <button type="button" disabled={busy} onClick={() => open(project.project_path, "remove")} className="settings-action settings-action-danger settings-action-compact gap-1"><Trash2 size={12} />제거</button>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-[var(--color-text)]">{projectName(project.project_path)}</div>
+                          <div className="flex flex-wrap items-center gap-x-2">
+                            <span className="break-all font-mono text-[11px] text-[var(--color-text-muted)]">{project.project_path}</span>
+                            <button type="button" disabled={busy} aria-label={`${projectName(project.project_path)} 경로 수정`} title="경로 수정"
+                              onClick={() => open(project.project_path, "move")} className="rounded p-1 text-slate-400 hover:bg-white/5 hover:text-cyan-200">
+                              <FolderPen size={14} />
+                            </button>
+                          </div>
                         </div>
+                        <button type="button" aria-label={`${projectName(project.project_path)} 관리`} aria-expanded={expanded} disabled={busy}
+                          onClick={() => { setExpandedProject(expanded ? null : project.project_path); setMode(null); setError(""); setDone(""); }}
+                          className="flex shrink-0 items-center gap-1.5 rounded px-2 py-2 text-xs text-[var(--color-text-muted)] hover:bg-white/5">
+                          관리 <ChevronDown size={14} className={expanded ? "rotate-180" : ""} />
+                        </button>
+                      </div>
                       {active === "move" && <div className="mt-3 space-y-3 border-l-2 border-cyan-300/30 pl-4">
                         <p className="text-[11px] text-[var(--color-text-muted)]">새 경로에 같은 도메인으로 규칙을 적용하고, 이전 경로에 폴더가 남아 있으면 그곳의 Sugo 파일을 지웁니다.</p>
                         <div className="flex h-12 items-center gap-3 border border-cyan-300/25 bg-black/30 px-4 transition focus-within:border-cyan-300/45"><input value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="새 프로젝트 경로" className="min-w-0 flex-1 bg-transparent font-mono text-sm text-[var(--color-text)] outline-none" /><button type="button" onClick={() => void pickFolder()} className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-cyan-200"><FolderOpen size={15} />폴더 찾아보기</button></div>
                         <div className="flex items-center gap-2"><button type="button" disabled={busy || !draft.trim() || draft.trim() === project.project_path} onClick={() => void apply()} className="settings-action settings-action-primary settings-action-compact">{busy ? "적용 중…" : "경로 변경"}</button><button type="button" disabled={busy} onClick={() => setMode(null)} className="settings-action settings-action-secondary settings-action-compact">취소</button></div>
                       </div>}
+                      {expanded && <div className="mb-2 mt-1 divide-y divide-white/[0.08] rounded-lg border border-white/[0.08] bg-white/[0.025] px-3">
+                        <label className="flex items-center justify-between gap-3 py-3">
+                          <span><span className="block text-xs font-semibold">요구사항 테스트 확인 (REQ 커버리지)</span>
+                            <span className="mt-1 block text-xs text-[var(--color-text-muted)]">켜면 테스트 단계에서 PRD의 요구사항별 검증 결과를 제출해야 다음 단계로 넘어갈 수 있어요.</span></span>
+                          <input type="checkbox" className="accent-cyan-400" checked={Boolean(project.integration_gate_enforced)} disabled={busy} onChange={() => void toggleCoverageGate(project)} />
+                        </label>
+                        <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+                          <p className="text-xs text-[var(--color-text-muted)]">등록된 폴더에 Sugo 규칙을 다시 적용하고 누락된 설정을 복구해요.</p>
+                          <button type="button" disabled={busy} onClick={() => void refreshProject(project)} className="settings-action settings-action-secondary settings-action-compact gap-1"><RefreshCw size={12} />Sugo 설정 갱신</button>
+                        </div>
+                        <div className="flex justify-end py-3">
+                          <button type="button" disabled={busy} onClick={() => open(project.project_path, "remove")} className="settings-action settings-action-danger settings-action-compact gap-1"><Trash2 size={12} />등록 제거</button>
+                        </div>
                       {active === "remove" && <div className="mt-3 space-y-2 border-l-2 border-rose-300/40 pl-4">
                         <p className="text-xs font-semibold text-rose-200">{projectName(project.project_path)}를 Sugo에서 뺍니다.</p>
                         <p className="text-[11px] leading-5 text-[var(--color-text-muted)]">{SUGO_FILES_NOTICE}</p>

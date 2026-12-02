@@ -28950,7 +28950,7 @@ function errorResult4(errorCode, message) {
 
 // src/version.ts
 function currentSugoVersion() {
-  return true ? "0.76.0" : "0.0.0-dev";
+  return true ? "0.76.1" : "0.0.0-dev";
 }
 
 // src/tools/sugoDelete.ts
@@ -33627,7 +33627,11 @@ async function fetchWithTimeout(url, timeoutMs = 5e3) {
 }
 async function fetchConsoleRuntimeRelease(manifestUrl = process.env.SUGO_CONSOLE_RUNTIME_MANIFEST_URL || DEFAULT_CONSOLE_RUNTIME_MANIFEST_URL) {
   try {
-    const response = await fetchWithTimeout(manifestUrl);
+    const url = new URL(manifestUrl);
+    if (manifestUrl === DEFAULT_CONSOLE_RUNTIME_MANIFEST_URL) {
+      url.searchParams.set("check", String(Date.now()));
+    }
+    const response = await fetchWithTimeout(url.href);
     if (!response.ok) return null;
     const release = await response.json();
     return validRelease(release) ? release : null;

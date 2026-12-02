@@ -36,9 +36,12 @@ try {
   await page.goto(`${E2E_UI_URL}/settings`);
   await page.getByRole("button", { name: "프로젝트 관리", exact: true }).click();
   await page.getByText(project.project_path, { exact: true }).waitFor();
-  const updateButton = page.getByRole("button", { name: "프로젝트 업데이트" });
+  const updateButton = page.getByRole("button", { name: "Sugo 설정 갱신" });
   assert.equal(await updateButton.count(), 0);
-  await page.getByRole("button", { name: /orders-api.*관리/ }).click();
+  await page.getByRole("button", { name: "orders-api 경로 수정" }).click();
+  await page.getByRole("textbox", { name: "새 프로젝트 경로" }).waitFor();
+  await page.getByRole("button", { name: "취소", exact: true }).click();
+  await page.getByRole("button", { name: "orders-api 관리" }).click();
   await updateButton.click();
   await page.getByRole("status").filter({ hasText: "orders-api의 Sugo 설정과 규칙을 업데이트했습니다." }).waitFor();
   await page.locator("#integration-project-manage input[type=checkbox]:checked").waitFor();
