@@ -1,3 +1,4 @@
+import { hideEmptyWorkspace } from "../services/syncService.js";
 import { z } from "zod";
 import { requireHumanSession } from "../auth/session.js";
 import { changeHumanApproval, readApprovalEvents } from "../services/humanCompletion.js";
@@ -129,6 +130,14 @@ export function createWorkspacesRouter(db: DbClient, sessionSecret: string, spec
       const nodeId = typeof req.query.nodeId === "string" ? req.query.nodeId : "";
       if (!nodeId) return res.status(400).json({ error: "NODE_ID_REQUIRED" });
       res.json({ events: await readApprovalEvents(db, req.userId!, req.params.name, nodeId) });
+    } catch (error) { next(error); }
+  });
+
+  router.delete("/:name", async (req, res, next) => {
+    try {
+      const hidden = await hideEmptyWorkspace(db, req.userId!, req.params.name);
+      if (!hidden) return res.status(409).json({ error: "WORKSPACE_NOT_EMPTY_OR_UNAVAILABLE" });
+      res.json({ ok: true });
     } catch (error) { next(error); }
   });
 

@@ -44,6 +44,16 @@ export function createProjectIntegrationsRouter(db: DbClient, secret: string, re
     }
     catch (error) { res.status(409).json({ error: (error as any)?.code ?? 'PROJECT_REGISTRATION_FAILED', message: error instanceof Error ? error.message : String(error) }); }
   });
+  router.post('/update', validateBody(registrationSchema), async (req, res) => {
+    const { projectPath, workspace } = req.body;
+    const registered = await db.query(
+      'SELECT 1 FROM sugo_workspace_projects p JOIN sugo_workspaces w ON w.id = p.workspace_id WHERE w.user_id = ? AND w.name = ? AND w.deleted_at IS NULL AND p.project_path = ?',
+      [req.userId!, workspace, projectPath],
+    );
+    if (!registered.length) { res.status(404).json({ error: 'PROJECT_NOT_FOUND', message: '현재 도메인에 등록된 프로젝트를 찾지 못했습니다.' }); return; }
+    try { res.json(await registrar({ projectPath, workspace })); }
+    catch (error) { res.status(409).json({ error: 'PROJECT_UPDATE_FAILED', message: error instanceof Error ? error.message : String(error) }); }
+  });
   router.post('/remove', validateBody(removalSchema), async (req, res) => {
     if (!(await ownsProject(db, req.userId!, req.body.projectPath))) { res.status(404).json({ error: 'PROJECT_NOT_FOUND' }); return; }
     try {

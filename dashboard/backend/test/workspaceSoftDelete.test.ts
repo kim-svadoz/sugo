@@ -29,6 +29,18 @@ async function addWorkspace(app: unknown, auth: string, name: string, projects: 
  * 받아야 한다 — 여기서 하드 삭제하면 "복구 가능하다고 안내받은" 사용자의 데이터가 실제로는 사라진다.
  */
 describe("DELETE /api/sync/workspace — 기본 soft", () => {
+  it("Console은 빈 도메인만 숨기고 빈 프로젝트 재동기화 뒤에도 숨김을 유지한다", async () => {
+    const { app, db, auth } = await freshApp();
+    await addWorkspace(app, auth, "occupied", ["C:/a"]);
+    await addWorkspace(app, auth, "empty");
+    await request(app).delete("/api/workspaces/occupied").set("Authorization", auth).expect(409);
+    await request(app).delete("/api/workspaces/empty").set("Authorization", auth).expect(200);
+    await addWorkspace(app, auth, "empty");
+    const response = await request(app).get("/api/workspaces").set("Authorization", auth).expect(200);
+    expect(response.body.workspaces.map((row: { name: string }) => row.name)).toEqual(["occupied"]);
+    await db.close();
+  });
+
   it("기본 삭제는 deleted_at만 찍고 행을 남긴다", async () => {
     const { app, db, auth } = await freshApp();
     await addWorkspace(app, auth, "ws1");

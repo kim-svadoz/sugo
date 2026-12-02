@@ -76,6 +76,7 @@ interface UseWorkspacesResult {
   data: WorkspaceSummary[] | null;
   loading: boolean;
   error: string | null;
+  removeFromList: (name: string) => void;
 }
 
 const workspaceCache = new Map<string, WorkspaceSummary[]>();
@@ -125,5 +126,12 @@ export function useWorkspaces(): UseWorkspacesResult {
     };
   }, [userId]);
 
-  return { data, loading, error };
+  function removeFromList(name: string) {
+    if (!userId) return;
+    const cached = workspaceCache.get(userId);
+    if (cached) workspaceCache.set(userId, cached.filter((workspace) => workspace.name !== name));
+    setData((current) => current?.filter((workspace) => workspace.name !== name) ?? null);
+  }
+
+  return { data, loading, error, removeFromList };
 }

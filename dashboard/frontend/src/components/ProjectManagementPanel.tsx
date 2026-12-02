@@ -1,6 +1,6 @@
-import { FolderCog, FolderGit2, FolderOpen, FolderPen, Trash2 } from "lucide-react";
+import { FolderCog, FolderGit2, FolderOpen, FolderPen, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { getProjectIntegrations, moveProject, removeProject, saveProjectVerificationPolicy, selectNativeProjectDirectory, type ProjectIntegration } from "../api/projectIntegrationsApi.js";
+import { getProjectIntegrations, moveProject, removeProject, saveProjectVerificationPolicy, selectNativeProjectDirectory, updateProject, type ProjectIntegration } from "../api/projectIntegrationsApi.js";
 
 const SUGO_FILES_NOTICE = "프로젝트의 .claude/rules/ 안 Sugo 규칙, CLAUDE.md·AGENTS.md의 Sugo 블록, sugo/harness와 설정 파일을 지웁니다. PRD·스펙·작업 결과와 직접 만든 파일은 남습니다.";
 
@@ -54,6 +54,15 @@ export function ProjectManagementPanel() {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally { setBusy(false); }
   };
+  const refreshProject = async (project: ProjectIntegration) => {
+    setBusy(true); setError(""); setDone("");
+    try {
+      const result = await updateProject(project.project_path, project.workspace_name);
+      setDone([ `${result.projectName}의 Sugo 설정과 규칙을 업데이트했습니다.`, ...result.warnings ].join(" "));
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    finally { setBusy(false); }
+  };
   const toggleCoverageGate = async (project: ProjectIntegration) => {
     setBusy(true); setError(""); setDone("");
     try {
@@ -61,7 +70,7 @@ export function ProjectManagementPanel() {
       await saveProjectVerificationPolicy(project.project_path, enabled);
       setDone(enabled ? `${projectName(project.project_path)}의 REQ 커버리지 게이트를 켰습니다.` : `${projectName(project.project_path)}의 REQ 커버리지 게이트를 껐습니다. 보고서에는 매핑 없음으로 표시됩니다.`);
       await load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) { setError(cause instanceof Error && cause.message.endsWith("409") ? "REQ 커버리지 설정을 저장하지 못했습니다. 프로젝트 업데이트로 Sugo 설정을 복구한 뒤 다시 시도하세요." : String(cause)); }
     finally { setBusy(false); }
   };
 
@@ -82,12 +91,18 @@ export function ProjectManagementPanel() {
                   {domainProjects.map((project) => {
                     const active = mode?.path === project.project_path ? mode.kind : null;
                     return <div key={project.project_path} className="py-3">
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
                         <span className="grid h-8 w-8 shrink-0 place-items-center bg-cyan-300/[0.05] text-cyan-200"><FolderGit2 size={14} /></span>
-                        <span title={project.project_path} className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--color-text)]">{projectName(project.project_path)}</span>
+                        <div className="min-w-0 flex-1 basis-32 font-mono">
+                          <div className="text-xs text-[var(--color-text)]">{projectName(project.project_path)}</div>
+                          <div className="mt-1 break-all text-[10px] text-[var(--color-text-muted)]">{project.project_path}</div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" disabled={busy} onClick={() => void refreshProject(project)} title="등록 경로의 Sugo 설정과 규칙을 갱신합니다" className="settings-action settings-action-secondary settings-action-compact gap-1"><RefreshCw size={12} />프로젝트 업데이트</button>
                         <label className="flex shrink-0 items-center gap-2 text-[11px] text-[var(--color-text-muted)]"><input type="checkbox" checked={project.integration_gate_enforced} disabled={busy} onChange={() => void toggleCoverageGate(project)} />REQ 커버리지</label>
                         <button type="button" disabled={busy} onClick={() => open(project.project_path, "move")} className="settings-action settings-action-secondary settings-action-compact gap-1"><FolderPen size={12} />경로 변경</button>
                         <button type="button" disabled={busy} onClick={() => open(project.project_path, "remove")} className="settings-action settings-action-danger settings-action-compact gap-1"><Trash2 size={12} />제거</button>
+                        </div>
                       </div>
                       {active === "move" && <div className="ml-11 mt-3 space-y-3 border-l-2 border-cyan-300/30 pl-4">
                         <p className="text-[11px] text-[var(--color-text-muted)]">새 경로에 같은 도메인으로 규칙을 적용하고, 이전 경로에 폴더가 남아 있으면 그곳의 Sugo 파일을 지웁니다.</p>

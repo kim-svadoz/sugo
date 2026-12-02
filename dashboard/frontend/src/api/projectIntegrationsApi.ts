@@ -20,5 +20,6 @@ async function postProjectChange<T>(path: string, body: unknown): Promise<T> {
   if (!res.ok) throw new Error(data.message || '프로젝트를 변경하지 못했습니다.');
   return data as T;
 }
+export const updateProject = (projectPath: string, workspace: string) => postProjectChange<ProjectRegistrationResult>('/api/project-integrations/update', { projectPath, workspace });
 export const removeProject = (projectPath: string) => postProjectChange<ProjectRemoveResult>('/api/project-integrations/remove', { projectPath });
 export const moveProject = (from: string, to: string) => postProjectChange<ProjectMoveResult>('/api/project-integrations/move', { from, to });

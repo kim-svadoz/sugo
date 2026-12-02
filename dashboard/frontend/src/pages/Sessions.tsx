@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Lightbulb,
   Search,
+  Trash2,
   Shield,
   X,
   ListTree,
@@ -39,7 +40,7 @@ import { domainPulse, firstDomainName, groupDomainsByPulse, type DomainTone } fr
 import { selectDomainLanes, type DomainFloorSelection } from "../lib/domainFloor.js";
 import { useSchedule } from "../hooks/useSchedule.js";
 import { parseActivityTime } from "../lib/activityTime.js";
-import { searchHistory, type HistorySearchResult } from "../api/client.js";
+import { apiJson, searchHistory, withUserId, type HistorySearchResult } from "../api/client.js";
 import { useAuth } from "../auth/AuthContext.js";
 import { RoadmapTab } from "../components/roadmap/RoadmapTab.js";
 import { useRoadmap } from "../hooks/useRoadmap.js";
@@ -156,10 +157,12 @@ function DomainDot({ tone }: { tone: DomainTone }) {
 }
 
 export function Sessions() {
-  const { data, loading } = useWorkspaces();
+  const { data, loading, removeFromList } = useWorkspaces();
+  const [deletingDomain, setDeletingDomain] = useState(false);
+  const [domainDeleteError, setDomainDeleteError] = useState<string | null>(null);
   const { data: specs } = useSchedule();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedWorkspace = searchParams.get("workspace");
 
   const [selectedWorkspace, setSelectedWorkspace] = useState<string | null>(null);
@@ -272,6 +275,26 @@ export function Sessions() {
   }, [agentCanvasModal]);
 
   const selected = filteredWorkspaces.find((w) => w.name === selectedWorkspace) ?? null;
+
+  async function deleteEmptyDomain(workspace: string) {
+    if (!userId || !window.confirm(`‘${workspace}’ 도메인을 삭제할까요? 작업 이력과 체크포인트는 보존됩니다.`)) return;
+    setDeletingDomain(true);
+    setDomainDeleteError(null);
+    try {
+      await apiJson(withUserId(`/api/workspaces/${encodeURIComponent(workspace)}`, userId), { method: "DELETE" });
+      removeFromList(workspace);
+      setSelectedWorkspace((current) => current === workspace ? null : current);
+      if (requestedWorkspace === workspace) {
+        setSearchParams((current) => {
+          const next = new URLSearchParams(current);
+          next.delete("workspace");
+          return next;
+        }, { replace: true });
+      }
+    } catch {
+      setDomainDeleteError("도메인을 삭제하지 못했습니다. 프로젝트가 남아 있는지 확인하고 다시 시도하세요.");
+    } finally { setDeletingDomain(false); }
+  }
 
   if (loading) {
     return (
@@ -731,6 +754,7 @@ export function Sessions() {
           {selected && (
             <div className="min-w-0">
               <div className="px-4 pb-4 pt-4 2xl:px-5">
+                {domainDeleteError && <p role="alert" className="mb-2 text-sm text-rose-300">{domainDeleteError}</p>}
                 <DomainStage
                   workspace={selected.name}
                   projectPaths={(selected.projects ?? []).map((project) => project.project_path)}
@@ -738,6 +762,9 @@ export function Sessions() {
                   selection={laneSelection}
                   onSelectedTaskChange={setLaneSelection}
                   tools={<>
+                    {selected.projects?.length === 0 && <button type="button" disabled={deletingDomain} onClick={() => void deleteEmptyDomain(selected.name)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-400/25 bg-rose-400/5 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-400/10 disabled:opacity-50">
+                      <Trash2 size={14} />{deletingDomain ? "삭제 중…" : "도메인 삭제"}
+                    </button>}
                     <button type="button" onClick={() => setCheckpointModal(selected.name)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-500/20 bg-amber-500/[0.05] px-3 text-[12.5px] font-semibold text-amber-200 outline-none transition-colors hover:bg-amber-500/[0.12] focus-visible:ring-2 focus-visible:ring-amber-300/60" title={WORKSPACE_RULES_TOOL.workspaceDescription}>
                       <Shield size={15} className="text-amber-300" />{WORKSPACE_RULES_TOOL.label}
                     </button>

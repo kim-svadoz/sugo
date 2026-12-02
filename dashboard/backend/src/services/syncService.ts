@@ -286,7 +286,7 @@ export async function ensureCheckpointExpiresAtColumn(db: DbClient): Promise<boo
   }
 }
 
-async function getOrCreateWorkspaceId(db: DbClient, userId: string, name: string): Promise<number> {
+async function getOrCreateWorkspaceId(db: DbClient, userId: string, name: string, revive: boolean): Promise<number> {
   const rows = await db.query<{ id: number }>(
     "SELECT id FROM sugo_workspaces WHERE user_id = ? AND name = ?",
     [userId, name]
@@ -294,7 +294,7 @@ async function getOrCreateWorkspaceId(db: DbClient, userId: string, name: string
   if (rows.length > 0) {
     // "soft delete 부활": 재sync는 곧 "이 워크스페이스를 다시 쓰고 있다"는 신호다.
     // 컬럼이 있을 때만 시도한다(없으면 애초에 soft delete도 안 걸려 있다).
-    if (await ensureWorkspaceDeletedAtColumn(db)) {
+    if (revive && await ensureWorkspaceDeletedAtColumn(db)) {
       await db.exec("UPDATE sugo_workspaces SET deleted_at = NULL WHERE id = ?", [rows[0].id]);
     }
     return rows[0].id;
@@ -310,9 +310,8 @@ export async function syncWorkspace(db: DbClient, input: SyncWorkspaceInput): Pr
   // 워크스페이스를 만드는 경로에서는 컬럼이 안 생기고, 그 뒤 첫 soft delete가 올 때까지
   // 스키마가 비어 있는 상태가 유지된다.
   await ensureWorkspaceDeletedAtColumn(db);
-  const workspaceId = await getOrCreateWorkspaceId(db, input.userId, input.name);
-
   const projects = input.projects ?? [];
+  const workspaceId = await getOrCreateWorkspaceId(db, input.userId, input.name, projects.length > 0);
   const gitSynced = new Set(input.gitSyncedProjects ?? []);
 
   const existing = await db.query<{ id: number; project_path: string }>(
@@ -376,6 +375,17 @@ export async function deleteWorkspace(
     userId,
     name,
   ]);
+}
+
+export async function hideEmptyWorkspace(db: DbClient, userId: string, name: string): Promise<boolean> {
+  if (!(await ensureWorkspaceDeletedAtColumn(db))) return false;
+  const result = await db.exec(
+    `UPDATE sugo_workspaces SET deleted_at = CURRENT_TIMESTAMP
+     WHERE user_id = ? AND name = ? AND deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM sugo_workspace_projects WHERE workspace_id = sugo_workspaces.id)`,
+    [userId, name],
+  );
+  return result.affectedRows > 0;
 }
 
 export interface SyncTaskInput {
