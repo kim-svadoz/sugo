@@ -10,6 +10,8 @@ it("records a final committed revision, but never calls dirty work the previous 
  try {
   git("init", "-b", "main"); git("config", "user.name", "Test"); git("config", "user.email", "test@example.com");
   writeFileSync(join(dir, "작업.txt"), "first"); git("add", "."); git("commit", "-m", "first");
+  const baseline = git("rev-parse", "HEAD");
+  expect((await collectSourceRevision(dir, ["작업.txt"], "2020-01-01T00:00:00Z", baseline))?.state).toBe("pending");
   const committed = await collectSourceRevision(dir, ["작업.txt"], "2020-01-01T00:00:00Z");
   expect(committed).toMatchObject({ state: "committed", commit: git("rev-parse", "HEAD"), files: [{ path: "작업.txt" }] });
   writeFileSync(join(dir, "작업.txt"), "new work");

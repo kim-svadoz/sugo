@@ -7,7 +7,7 @@ Run the Sugo feat pipeline. Drive the `sugo_plan` state machine in the defined o
 
 Request: $ARGUMENTS
 
-For a Dashboard command, parse `--project`, `--spec`, `--spec-draft`, and `--branch` exactly. Pass them to the first `sugo_plan(action:"start")` call as `projectPath`, `specPath`, `specDraftId`, and `workBranch`. The user already selected the Schedule draft; do not ask about other unlinked drafts.
+For a Dashboard command, parse `--project`, `--spec`, `--spec-draft`, and `--branch` exactly. Pass them to the first `sugo_plan(action:"start")` call as `projectPath`, `specPath`, `specDraftId`, and `workBranch`. The user already selected the Schedule SPEC; do not ask about other unlinked drafts. To start a new Run under an existing SPEC, pass its explicitly selected ID as specDraftId, including when it already has a Run.
 
 ## Procedure
 
@@ -27,7 +27,7 @@ Call `sugo_plan` actions in order and follow each result's nextActionHints.
    - If the source SPEC has planning images such as `![기획 화면](images/01.png)`, carry each image into a `기획 화면` section with its original relative link and alt text. Keep the source SPEC linked via `--spec` or the selected Schedule card. When `prd` saves the document, Sugo copies the linked images next to the PRD so the Dashboard preview can read them.
 4. For a large PRD, call decompose, then subtask_start and subtask_done, then integrate. Otherwise call ready.
 5. baseline_capture: signals such as runtime/JDK upgrades or dependency removal require a green pre-code baseline.
-6. contract_start then contract_done: The main agent, not code-agent, owns this pre-code_start stage. Write the contract test first and record its implementation-before failure with `sugo_record_contract_evidence(sessionId, contractId, phase:"red", command, exitCode)`. If testing is impossible, apply the required label. Later, test-agent records green for the same contractId to complete red→green.
+6. contract_start then contract_done: The main agent, not code-agent, owns this pre-code_start stage. Write the contract test first and record its implementation-before failure with `sugo_record_contract_evidence(sessionId, contractId, phase:"red", command, exitCode)`. For Gradle or Maven, pass the fresh JUnit XML reportPath and exact testId (classname#name). Compilation and environment failures do not qualify as red. If testing is impossible, apply the required label. Later, test-agent records green for the same contractId to complete red→green.
 7. Use code_start to launch code-agent with the harness tool menu.
 8. code_done requires code-agent to call `sugo_analyze` and satisfy the analyze, baseline, wiring, glue, and boot gates.
 9. At test_start, hand off to test-agent with `sugo_chain`. Handoff is convention because test_start and review_start gates are empty, but preserve it. test_done cross-checks full-verification command evidence.
@@ -35,7 +35,7 @@ Call `sugo_plan` actions in order and follow each result's nextActionHints.
     - Do not print a long review and ask through Claude's own prompt. Publish it with `sugo_roadmap(action:"request_review_confirmation", workspace, id, sessionId, reviewPacket)` for Schedule detail and Agent Canvas Task Inspector.
     - After publishing, end the turn so the Stop hook can wait for the Console decision. When the hook supplies a resume instruction, call `resume_with_decision` and follow the returned action. On `확인, 진행`, call review_done. On a revision request, do not call review_done; return the feedback to code-agent.
 11. docs_done: Have docs-agent update README and related documentation.
-12. commit: Commit only from DONE, as two separate commits, without push. Check checkpoints first. Never add a `Co-Authored-By` trailer or list Claude, Codex, another AI tool, or a model as co-author.
+12. commit: First call `sugo_plan(action:"commit", commitCheckOnly:true, sessionId)` to check the commit prerequisites without completing the task. After it passes, commit the approved files in Git as two separate commits, without push, then call `sugo_plan(action:"commit", sessionId)` to confirm completion. Check checkpoints first. Never add a `Co-Authored-By` trailer or list Claude, Codex, another AI tool, or a model as co-author.
     - TODO-SPEC sync is a hard gate. On a TODO-SPEC branch, no file change since session start returns `TODO_SPEC_SYNC_REQUIRED`; a missing file returns `TODO_SPEC_MISSING_AT_COMMIT`. Do not run git commit while blocked. Mark this session's items under "완료됨" or add discovered remainder under "남은 것", then retry. Only for work truly unrelated to TODO-SPEC, such as a hotfix, provide `todoSpecSyncReason`; completion becomes unverified.
 
 ## Rules

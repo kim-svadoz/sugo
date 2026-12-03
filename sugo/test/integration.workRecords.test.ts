@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,7 +91,11 @@ describe("워크스페이스 연동 전체 흐름: workspace 등록 → prd 자�
     await call(handleSugoPlan, { action: "baseline_capture", sessionId });
     await call(handleSugoPlan, { action: "contract_start", sessionId });
     await call(handleSugoPlan, { action: "contract_done", sessionId });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir });
+    git("init", "-b", "main"); git("config", "user.name", "Test"); git("config", "user.email", "test@example.invalid");
+    git("add", "."); git("commit", "-m", "baseline");
     await call(handleSugoPlan, { action: "code_start", sessionId });
+    writeFileSync(join(projectDir, "login.ts"), "export const login = true;\n");
     await call(handleSugoAnalyze, { sessionId, changedFiles: [] });
     await call(handleSugoPlan, { action: "code_done", sessionId, changedFiles: ["login.ts"] });
     await call(handleSugoPlan, { action: "test_start", sessionId });
@@ -108,6 +113,12 @@ describe("워크스페이스 연동 전체 흐름: workspace 등록 → prd 자�
     });
     await call(handleSugoPlan, { action: "docs_done", sessionId });
 
+    const check = await call(handleSugoPlan, { action: "commit", sessionId, commitCheckOnly: true });
+    expect(check.data.state).toBe("COMMIT_PENDING");
+    const premature = await call(handleSugoPlan, { action: "commit", sessionId });
+    expect(premature.data.errorCode).toBe("GIT_COMMIT_REQUIRED");
+    expect((await call(handleSugoTask, { action: "get", workspace: "team-a", taskId })).data.task.status).toBe("in_progress");
+    git("add", "."); git("commit", "-m", "implementation");
     const commit = await call(handleSugoPlan, { action: "commit", sessionId, userReportedHumanHours: 2.5 });
     expect(commit.isError).toBe(false);
     expect(commit.data.workRecord.taskId).toBe(taskId);
@@ -121,7 +132,7 @@ describe("워크스페이스 연동 전체 흐름: workspace 등록 → prd 자�
     const history = await call(handleSugoHistory, { action: "list", workspace: "team-a" });
     expect(history.data.workLogs.length).toBe(1);
     expect(history.data.workLogs[0].summary).toBe(GOOD_SUMMARY);
-    expect(history.data.workLogs[0].files_changed).toEqual(["login.ts"]);
+    expect(history.data.workLogs[0].files_changed).toContain("login.ts");
     expect(history.data.workLogs[0].metrics.userReportedHumanHours).toBe(2.5);
     expect(history.data.workLogs[0].metrics.estimatedHumanHours).toBeGreaterThanOrEqual(0);
   });

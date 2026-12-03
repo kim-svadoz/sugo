@@ -137,6 +137,8 @@ describe("commit → prRefs 수집 + WorkLog에 실림", () => {
     expect(reviewDone.data.humanHoursEstimate.estimationBasis).toContain("보정비율 1.5");
 
     await call(handleSugoPlan, { action: "docs_done", sessionId });
+    await execFileAsync("git", ["add", "."], { cwd: projectDir });
+    await execFileAsync("git", ["commit", "-m", "complete login"], { cwd: projectDir });
     received.length = 0;
     const commit = await call(handleSugoPlan, { action: "commit", sessionId });
     expect(commit.isError).toBe(false);

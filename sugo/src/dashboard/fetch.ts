@@ -111,7 +111,7 @@ export interface UnlinkedSpecDraft {
 }
 
 /** Dashboard에서 먼저 만든 최상위 SPEC 중 아직 하위 Run이 없는 feat 연결 후보만 가져온다. */
-export async function fetchUnlinkedSpecDrafts(workspaceName: string): Promise<UnlinkedSpecDraft[] | null> {
+export async function fetchUnlinkedSpecDrafts(workspaceName: string, selectedSpecId?: string): Promise<UnlinkedSpecDraft[] | null> {
   const config = await resolveDashboardConfig();
   if (!config.enabled) return null;
   const qs = config.userId ? `?userId=${encodeURIComponent(config.userId)}` : "";
@@ -127,10 +127,10 @@ export async function fetchUnlinkedSpecDrafts(workspaceName: string): Promise<Un
     .filter(
       (node) =>
         node.level === "spec" &&
-        node.id.startsWith("spec-manual-") &&
-        node.status !== "done" &&
-        node.status !== "dropped" &&
-        !linkedSpecIds.has(node.id),
+        (node.manual_status ?? node.status) !== "dropped" &&
+        (selectedSpecId
+          ? node.id === selectedSpecId
+          : node.id.startsWith("spec-manual-") && node.status !== "done" && !linkedSpecIds.has(node.id)),
     )
     .map((node) => ({
       id: node.id,

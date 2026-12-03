@@ -161,12 +161,12 @@ export async function reconcileRoadmapWithTasks(workspace: string, tasks: Task[]
       const runId = existing?.parent?.startsWith("run-") ? existing.parent : `run-${task.id}`;
       const existingRun = byId.get(runId);
       const specId = existingRun?.parent?.startsWith("spec-") ? existingRun.parent : `spec-${task.id}`;
-      const status: RoadmapNodeStatus = task.status === "done" ? "done" : task.status === "in_progress" ? "in_progress" : "pending";
+      const status: RoadmapNodeStatus = task.status === "done" ? "done" : task.status === "in_progress" ? "in_progress" : task.status === "dropped" ? "dropped" : "pending";
       const existingSpec = byId.get(specId);
       byId.set(specId, {
         ...(existingSpec ?? { id: specId, title: task.title, level: "spec", dependsOn: [] }),
         status,
-        specPath: task.prd_ref,
+        specPath: existingSpec?.specPath ?? task.prd_ref,
       });
       byId.set(runId, {
         ...(existingRun ?? { id: runId, title: task.title, level: "workstream", dependsOn: [], parent: specId }),
@@ -199,6 +199,22 @@ export async function reconcileRoadmapWithTasks(workspace: string, tasks: Task[]
           if (child.parent === task.id) byId.set(id, { ...child, status: "done" });
         }
       }
+    }
+    const runsBySpec = new Map<string, RoadmapNodeStatus[]>();
+    for (const node of byId.values()) {
+      if (node.level !== "workstream" || !node.parent) continue;
+      const statuses = runsBySpec.get(node.parent) ?? [];
+      statuses.push(node.status);
+      runsBySpec.set(node.parent, statuses);
+    }
+    for (const [id, statuses] of runsBySpec) {
+      const spec = byId.get(id);
+      if (spec?.level !== "spec" || statuses.length < 2) continue;
+      const status = statuses.includes("in_progress") ? "in_progress"
+        : statuses.includes("blocked") ? "blocked"
+        : statuses.includes("pending") ? "pending"
+        : statuses.includes("done") ? "done" : "dropped";
+      byId.set(id, { ...spec, status });
     }
     // Task가 사라진 고아 REQ는 남기되 잘못된 cross-task 의존은 위에서 제거했다.
     await writeRoadmapFile(workspace, { ...file, nodes: [...byId.values()] });
@@ -364,6 +380,22 @@ export async function replaceTaskRequirements(workspace: string, taskId: string,
       ...file,
       nodes: [...keep.filter((node) => !ids.has(node.id)), ...requirements],
     });
+  });
+}
+
+export async function cancelRoadmapTask(workspace: string, taskId: string, patchVersion?: number): Promise<void> {
+  await withRoadmap(workspace, async file => {
+    const task = file.nodes.find(node => node.id === taskId && node.level === "task");
+    if (!task) return;
+    delete task.humanBlocker;
+    if (patchVersion !== undefined) {
+      task.lineage = task.lineage?.filter(entry => entry.version !== patchVersion || entry.workResult);
+    }
+    const isRequirement = (node: RoadmapNode) => node.parent === taskId && (node.level === "subtask" || node.level === "step");
+    const nodes = patchVersion === undefined
+      ? file.nodes.map(node => isRequirement(node) ? { ...node, status: "dropped" as const } : node)
+      : file.nodes.filter(node => !isRequirement(node));
+    await writeRoadmapFile(workspace, { ...file, nodes });
   });
 }
 

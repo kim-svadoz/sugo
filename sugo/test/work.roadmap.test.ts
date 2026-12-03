@@ -17,6 +17,7 @@ import {
   reconcileRoadmapWithTasks,
   recordRoadmapWorkResult,
   beginRoadmapPatch,
+  cancelRoadmapTask,
   removeRoadmapNode,
   unlinkRoadmapNodes,
   updateRoadmapNodeStatus,
@@ -31,6 +32,18 @@ let fakeHome: string;
 beforeEach(() => {
   fakeHome = mkdtempSync(join(tmpdir(), "sugo-roadmap-home-"));
   process.env.SUGO_HOME_OVERRIDE = fakeHome;
+});
+
+it("취소한 patch 차수만 제거하고 완료된 작업 결과는 보존한다", async () => {
+  await addRoadmapNode("ws1", {
+    id: "T-1", title: "로그인", level: "task", status: "in_progress", dependsOn: [],
+    lineage: [{ version: 0, completedAt: "2026-01-01", workResult: { path: "work-result.md" } }],
+  });
+  await beginRoadmapPatch("ws1", "T-1", 1, "재작업", "2026-01-02");
+  await cancelRoadmapTask("ws1", "T-1", 1);
+  expect((await getRoadmapNode("ws1", "T-1"))?.lineage).toEqual([
+    { version: 0, completedAt: "2026-01-01", workResult: { path: "work-result.md" } },
+  ]);
 });
 
 describe("human decision blocker", () => {

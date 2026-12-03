@@ -9,6 +9,7 @@ Run the Sugo patch pipeline. Input: $ARGUMENTS
 1. Call `sugo_plan(action:"start", projectPath, featureName, workResultPath:<path>, seed?)`. A workResultPath selects patch mode.
    - Parent PRD: prefer sibling `prd.md`; otherwise use the newest `PRD-patch-v*.md`. Reject entry if neither exists.
    - Version: `computeNextPatchVersion` returns one above the maximum `(prd|work-result)-patch-vN.md`.
+   - If start returns patchBranchWarning, show the recorded and current branches and confirm the intended branch before coding.
 2. Run the same core chain as feat: clarify→prd→…→commit. Apply the TODO-SPEC contract from `/sugo:feat` steps 1, 2, 3, and 12 whenever the branch matches `feature/*`.
    - Preserve first-run artifacts. Append `PRD-patch-vN.md` and `work-result-patch-vN.md`.
    - Reuse the existing Run and record `patchInfo` with parentTaskId, patchVersion, and seed.

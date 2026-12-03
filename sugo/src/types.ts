@@ -76,6 +76,8 @@ export interface CodeGateAudit {
 export interface ChainInfo {
   implementationCycle?: number;
   implementationStartedAt?: string;
+  contractStartedAt?: string;
+  reviewedWorkResultPaths?: string[];
   workResultBaseline?: import("./dashboard/workResultFiles.js").WorkResultBaseline;
   changedFiles: string[];
   analyzeAttempts: number;

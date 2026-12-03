@@ -1,3 +1,6 @@
+import { access } from "node:fs/promises";
+import { join } from "node:path";
+import { readContractAssertionFailure } from "../contractRedReport.js";
 import { z } from "zod";
 import { applyContractPhase } from "../contractEvidence.js";
 import { loadSession, saveSession, sessionExists } from "../session.js";
@@ -7,6 +10,8 @@ export const sugoRecordContractEvidenceInputSchema = {
   contractId: z.string().describe("계약(요구사항 단위) 식별자 — 같은 id로 red/green을 각각 기록"),
   phase: z.enum(["red", "green"]).describe("red=구현 전 실패 확인, green=구현 후 통과 확인"),
   command: z.string().describe("실행한 명령"),
+  reportPath: z.string().optional().describe("red 증거의 프로젝트 내 JUnit XML 리포트 경로"),
+  testId: z.string().optional().describe("리포트에서 검증할 정확한 classname#name"),
   exitCode: z.number().describe("프로세스 종료코드"),
 };
 
@@ -23,6 +28,19 @@ export async function handleSugoRecordContractEvidence(rawArgs: unknown) {
     return errorResult("SESSION_NOT_FOUND", `세션을 찾을 수 없습니다: ${args.sessionId}`);
   }
   const session = await loadSession(args.sessionId);
+
+  if (args.phase === "red") {
+    const jvmProject = (await Promise.all(["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "pom.xml"].map(
+      file => access(join(session.projectPath, file)).then(() => true, () => false),
+    ))).some(Boolean);
+    if (jvmProject || args.reportPath || args.testId) {
+      if (args.exitCode === 0 || !args.reportPath || !args.testId || !await readContractAssertionFailure(
+        session.projectPath, args.reportPath, args.testId, session.data.chainInfo.contractStartedAt ?? session.startedAt,
+      )) {
+        return errorResult("CONTRACT_ASSERTION_FAILURE_REQUIRED", "지정한 테스트의 assertion 실패를 현재 실행의 JUnit XML에서 확인할 수 없습니다. reportPath와 classname#name 형식의 testId를 전달하세요. 컴파일 및 실행 환경 오류는 red로 기록할 수 없습니다.");
+      }
+    }
+  }
 
   const existingRecords = session.data.chainInfo.contractTests ?? [];
   const existingRecord = existingRecords.find((r) => r.contractId === args.contractId);

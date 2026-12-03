@@ -63,7 +63,7 @@ export interface UpdateTaskParams {
   summary?: string;
   log_id?: string;
   completed_at?: string;
-  patchInfo?: TaskPatchInfo;
+  patchInfo?: TaskPatchInfo | null;
 }
 
 export async function updateTask(workspace: string, taskId: string, params: UpdateTaskParams): Promise<Task | null> {
@@ -76,7 +76,8 @@ export async function updateTask(workspace: string, taskId: string, params: Upda
     if (params.log_id !== undefined) task.log_id = params.log_id;
     if (params.completed_at !== undefined) task.completed_at = params.completed_at;
     else if (params.status === "done" && !task.completed_at) task.completed_at = new Date().toISOString();
-    if (params.patchInfo !== undefined) task.patchInfo = params.patchInfo;
+    if (params.patchInfo === null) delete task.patchInfo;
+    else if (params.patchInfo !== undefined) task.patchInfo = params.patchInfo;
     file.last_updated = new Date().toISOString();
     await writeTasksFile(workspace, file);
     void syncTask(workspace, task);

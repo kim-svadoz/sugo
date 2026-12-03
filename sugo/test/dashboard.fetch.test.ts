@@ -86,6 +86,12 @@ describe("fetch 계열 — 실제 서버 응답", () => {
     expect(result).toEqual([{ id: "CP-1", title: "원격 체크포인트", checklist: ["x"], learned_from: "## 원문", applies_to: undefined, category: undefined, expires_at: "2026-10-02" }]);
   });
 
+  it("명시적으로 선택한 기존 SPEC은 새 Run 연결 대상으로 조회된다", async () => {
+    expect(await fetchUnlinkedSpecDrafts("ws1", "spec-manual-linked")).toEqual([
+      expect.objectContaining({ id: "spec-manual-linked" }),
+    ]);
+  });
+
   it("하위 Run이 없는 진행 중 manual SPEC만 feat 연결 후보로 반환한다", async () => {
     expect(await fetchUnlinkedSpecDrafts("ws1")).toEqual([
       { id: "spec-manual-open", title: "미연동 스펙", dueDate: "2026-10-01", projectPath: null, workBranch: null, specPath: null },

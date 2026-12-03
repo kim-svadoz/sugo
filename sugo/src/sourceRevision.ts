@@ -3,7 +3,7 @@ import { lstat, readFile, readlink, realpath } from "node:fs/promises";
 import { relative, resolve, isAbsolute } from "node:path";
 import { runGit } from "./prRefs.js";
 export interface SourceRevision { projectPath: string; commit?: string; recordedAt: string; state: "committed" | "pending"; files: { path: string; hash: string }[]; }
-export async function collectSourceRevision(projectPath: string, changedFiles: string[], startedAt: string): Promise<SourceRevision | undefined> {
+export async function collectSourceRevision(projectPath: string, changedFiles: string[], startedAt: string, baselineCommit?: string): Promise<SourceRevision | undefined> {
   const paths = [...new Set(changedFiles.map(f => relative(projectPath, resolve(projectPath, f)).replace(/\\/g, "/")))].sort();
   if (!paths.length || paths.some(p => !p || p.startsWith("../") || isAbsolute(p))) return undefined;
   const head = await runGit(["rev-parse", "HEAD"], projectPath);
@@ -21,8 +21,16 @@ export async function collectSourceRevision(projectPath: string, changedFiles: s
     }
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") return undefined; files.push({ path, hash: "deleted" }); }
   }
-  const status = await runGit(["status", "--porcelain", "--", ...paths], projectPath);
-  const time = await runGit(["log", "-1", "--format=%ct", "--", ...paths], projectPath);
-  const committed = status === "" && Number(time) >= Math.floor(Date.parse(startedAt) / 1000);
+  const status = await runGit(["--literal-pathspecs", "status", "--porcelain", "--", ...paths], projectPath);
+  const time = await runGit(["--literal-pathspecs", "log", "-1", "--format=%ct", "--", ...paths], projectPath);
+  let committed = status === "" && Number(time) >= Math.floor(Date.parse(startedAt) / 1000);
+  if (baselineCommit && committed) {
+    const [ancestor, changed] = await Promise.all([
+      runGit(["merge-base", "--is-ancestor", baselineCommit, head], projectPath),
+      runGit(["--literal-pathspecs", "diff", "--name-only", "--no-renames", "--relative", "-z", baselineCommit, head, "--", ...paths], projectPath),
+    ]);
+    const committedPaths = new Set(changed?.split("\0") ?? []);
+    committed = ancestor === "" && paths.every(path => committedPaths.has(path));
+  }
   return { projectPath, commit: committed ? head : undefined, recordedAt: new Date().toISOString(), state: committed ? "committed" : "pending", files };
 }

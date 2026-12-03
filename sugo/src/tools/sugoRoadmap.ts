@@ -259,6 +259,7 @@ export async function handleSugoRoadmap(rawArgs: unknown): Promise<ToolResult> {
       const blocker = buildReviewConfirmationBlocker({ sessionId: args.sessionId, ...args.reviewPacket, files, report, round });
       const result = await blockRoadmapNodeForHuman(args.workspace, args.id, blocker);
       if (!result.ok) return errorResult(result.error!, result.message!);
+      session.data.chainInfo.reviewedWorkResultPaths = paths;
       session.data.humanDecisionGate = { workspace: args.workspace, taskId: args.id, blocker };
       await saveSession(session);
       await updateRoadmapNodeRuntimeAssessment(args.workspace, args.id, assessSession(session));

@@ -7008,12 +7008,12 @@ async function reconcileRoadmapWithTasks(workspace, tasks) {
       const runId = existing?.parent?.startsWith("run-") ? existing.parent : `run-${task.id}`;
       const existingRun = byId.get(runId);
       const specId = existingRun?.parent?.startsWith("spec-") ? existingRun.parent : `spec-${task.id}`;
-      const status = task.status === "done" ? "done" : task.status === "in_progress" ? "in_progress" : "pending";
+      const status = task.status === "done" ? "done" : task.status === "in_progress" ? "in_progress" : task.status === "dropped" ? "dropped" : "pending";
       const existingSpec = byId.get(specId);
       byId.set(specId, {
         ...existingSpec ?? { id: specId, title: task.title, level: "spec", dependsOn: [] },
         status,
-        specPath: task.prd_ref
+        specPath: existingSpec?.specPath ?? task.prd_ref
       });
       byId.set(runId, {
         ...existingRun ?? { id: runId, title: task.title, level: "workstream", dependsOn: [], parent: specId },
@@ -7044,6 +7044,19 @@ async function reconcileRoadmapWithTasks(workspace, tasks) {
           if (child.parent === task.id) byId.set(id, { ...child, status: "done" });
         }
       }
+    }
+    const runsBySpec = /* @__PURE__ */ new Map();
+    for (const node of byId.values()) {
+      if (node.level !== "workstream" || !node.parent) continue;
+      const statuses = runsBySpec.get(node.parent) ?? [];
+      statuses.push(node.status);
+      runsBySpec.set(node.parent, statuses);
+    }
+    for (const [id, statuses] of runsBySpec) {
+      const spec = byId.get(id);
+      if (spec?.level !== "spec" || statuses.length < 2) continue;
+      const status = statuses.includes("in_progress") ? "in_progress" : statuses.includes("blocked") ? "blocked" : statuses.includes("pending") ? "pending" : statuses.includes("done") ? "done" : "dropped";
+      byId.set(id, { ...spec, status });
     }
     await writeRoadmapFile(workspace, { ...file, nodes: [...byId.values()] });
   });

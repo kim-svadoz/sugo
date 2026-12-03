@@ -49,9 +49,9 @@ import { checkpointApplies } from "../work/matching.js";
 import { completedCycleTitle, taskCycleTitle } from "../taskTitle.js";
 import { addWorkLog } from "../work/history.js";
 import { listCheckpoints, pullCheckpointsToRules } from "../work/checkpoint.js";
-import { applyTaskRequirementCoverage, backfillRoadmapTask, beginRoadmapPatch, completeTaskConfirmation, getRoadmapNode, listRoadmapNodes, reconcileRoadmapWithTasks, recordRoadmapWorkResult, replaceTaskRequirements, updateRoadmapNodeRuntimeAssessment, updateRoadmapNodeStatus, upsertRoadmapNodes } from "../work/roadmap.js";
+import { applyTaskRequirementCoverage, backfillRoadmapTask, beginRoadmapPatch, cancelRoadmapTask, completeTaskConfirmation, getRoadmapNode, listRoadmapNodes, reconcileRoadmapWithTasks, recordRoadmapWorkResult, replaceTaskRequirements, updateRoadmapNodeRuntimeAssessment, updateRoadmapNodeStatus, upsertRoadmapNodes } from "../work/roadmap.js";
 import { promotePrdRequirements } from "../work/roadmapReq.js";
-import { addTask, findTaskByPrdRef, listTasks, updateTask } from "../work/task.js";
+import { addTask, findTaskByPrdRef, getTask, listTasks, updateTask } from "../work/task.js";
 import type { Task, TaskPatchInfo } from "../work/types.js";
 import {
   computeCompletionGrade,
@@ -96,7 +96,7 @@ export const sugoPlanInputSchema = {
     .enum(["link", "new"])
     .optional()
     .describe("clarify action: 미연결 SPEC 초안 후보가 있으면 사용자에게 보여준 뒤 기존 초안 연결(link) 또는 새 SPEC 생성(new)을 반드시 선택"),
-  specDraftId: z.string().optional().describe("start/clarify action: Dashboard에서 선택한 spec-manual-* ID"),
+  specDraftId: z.string().optional().describe("start/clarify action: Dashboard에서 명시적으로 선택한 SPEC ID"),
   workBranch: z.string().optional().describe("start action: feat 시작 전 준비할 Git 브랜치"),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("start action: Schedule에 기록할 완료 목표일"),
   prdContent: z.string().optional().describe("prd action에 필요. 본문 ≥100자, REQ-N 태그 ≥1"),
@@ -119,6 +119,7 @@ export const sugoPlanInputSchema = {
   registrationGlueChecked: z.boolean().optional().describe("code_done: 등록 글루(빈 등록 메타) diff를 점검했는지"),
   wiringTestAdded: z.boolean().optional().describe("code_done: 배선/설정 변경에 대해 mock 없는 배선 테스트를 추가/검증했는지"),
   bootUnverifiedReason: z.string().optional().describe("code_done: boot-gate를 환경부재로 우회할 때의 사유 라벨"),
+  commitCheckOnly: z.boolean().optional().describe("commit: Git 커밋 전 검사를 실행하고 COMMIT_PENDING 상태를 유지"),
   cancelReason: z
     .string()
     .optional()
@@ -447,7 +448,7 @@ export async function handleSugoPlan(rawArgs: unknown) {
           return errorResult("SPEC_DRAFT_ID_REQUIRED", "link 선택에는 사용자가 고른 specDraftId가 필요합니다.");
         }
         if (!selection.candidates.some((candidate) => candidate.id === args.specDraftId)) {
-          return errorResult("SPEC_DRAFT_NOT_FOUND", `현재 미연결 후보가 아닌 SPEC입니다: ${args.specDraftId}`);
+          return errorResult("SPEC_DRAFT_NOT_FOUND", `연결할 수 없는 SPEC입니다: ${args.specDraftId}`);
         }
       }
     }
@@ -712,6 +713,22 @@ export async function handleSugoPlan(rawArgs: unknown) {
     return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
   }
 
+  const commitBaseline = action === "commit" ? session.data.chainInfo.workResultBaseline : undefined;
+  const commitPaths = action === "commit"
+    ? await discoverWorkResultPaths(session.projectPath, [...new Set([...(session.data.chainInfo.changedFiles ?? []), ...(session.data.chainInfo.reviewedWorkResultPaths ?? [])])], commitBaseline)
+    : [];
+  if (action === "commit" && args.commitCheckOnly) {
+    return { content: [{ type: "text" as const, text: JSON.stringify({
+      ok: true, sessionId: session.id, state: "COMMIT_PENDING", changedFiles: commitPaths,
+    }) }] };
+  }
+  const verifiedCommit = commitBaseline && commitPaths.length
+    ? await collectSourceRevision(session.projectPath, commitPaths, session.startedAt, commitBaseline.commit)
+    : undefined;
+  if (commitBaseline && commitPaths.length && verifiedCommit?.state !== "committed") {
+    return errorResult("GIT_COMMIT_REQUIRED", "작업 파일이 기준 커밋 이후의 Git 이력에 모두 반영됐는지 확인할 수 없습니다. commitCheckOnly로 검사하고 실제 Git 커밋을 만든 뒤 다시 완료 처리하세요.", { changedFiles: commitPaths });
+  }
+
   // ── label-guard: 콘텐츠 게이트 검사 중 실제로 쓰인 우회 라벨(모순검사 통과분)을 세션에 누적한다.
   if (newBypassLabels.length > 0) {
     session = {
@@ -726,10 +743,13 @@ export async function handleSugoPlan(rawArgs: unknown) {
     };
   }
 
+  if (action === "contract_start") session.data.chainInfo.contractStartedAt = new Date().toISOString();
+
   if (action === "code_start") {
     session.data.chainInfo = { ...session.data.chainInfo,
       implementationCycle: (session.data.chainInfo.implementationCycle ?? 0) + 1,
       implementationStartedAt: new Date().toISOString(),
+      reviewedWorkResultPaths: undefined,
       workResultBaseline: session.data.chainInfo.workResultBaseline ?? (session.data.postHocCapture ? undefined : await captureWorkResultBaseline(session.projectPath)) };
   }
 
@@ -817,11 +837,11 @@ export async function handleSugoPlan(rawArgs: unknown) {
   if (action === "start" && session.data.mode !== "patch") {
     const registryEntry = await findRegistryEntry(session.projectPath);
     if (registryEntry?.workspace) {
-      const candidates = await fetchUnlinkedSpecDrafts(registryEntry.workspace);
+      const candidates = await fetchUnlinkedSpecDrafts(registryEntry.workspace, args.specDraftId);
       if (candidates && candidates.length > 0) {
         if (args.specDraftId) {
           const selected = candidates.find((candidate) => candidate.id === args.specDraftId);
-          if (!selected) return errorResult("SPEC_DRAFT_NOT_FOUND", `현재 미연결 후보가 아닌 SPEC입니다: ${args.specDraftId}`);
+          if (!selected) return errorResult("SPEC_DRAFT_NOT_FOUND", `연결할 수 없는 SPEC입니다: ${args.specDraftId}`);
           if (selected.projectPath && selected.projectPath !== session.projectPath) {
             return errorResult("SPEC_DRAFT_PROJECT_MISMATCH", `SPEC 대상 프로젝트가 다릅니다: ${selected.projectPath}`);
           }
@@ -904,8 +924,19 @@ export async function handleSugoPlan(rawArgs: unknown) {
   // ── TODO-SPEC 브랜치 감지. sugo를 쓰는 프로젝트라면 feature/* 브랜치에서 무조건
   // 동작한다(opt-in 아님 — verificationPolicy로 끌 수 있는 확장들과는 다르다). 브랜치가
   // 패턴이 아니거나 git 저장소가 아니면(currentGitBranch가 null) 조용히 no-op.
+  let patchBranchWarning: string | undefined;
   if (action === "start") {
     const branch = await currentGitBranch(session.projectPath);
+    if (patchContext && branch) {
+      const registryEntry = await findRegistryEntry(session.projectPath);
+      const workspace = registryEntry?.workspace;
+      const baseTask = workspace && await findTaskByPrdRef(workspace, patchContext.parentPrdPath, session.projectPath);
+      const node = workspace && baseTask ? await getRoadmapNode(workspace, baseTask.id) : null;
+      const recorded = node?.workResult?.prRefs?.sourceBranch;
+      if (recorded && branch !== recorded) {
+        patchBranchWarning = `기존 작업 브랜치는 ${recorded}, 현재 브랜치는 ${branch}입니다. 구현 전에 의도한 브랜치를 선택하세요.`;
+      }
+    }
     const fName = featureBranchName(branch);
     if (fName) {
       const snapshotAtStart = await readTodoSpec(session.projectPath, fName);
@@ -1369,7 +1400,7 @@ export async function handleSugoPlan(rawArgs: unknown) {
     // git 저장소가 아니거나 원격이 없으면 조용히 undefined(막지 않음).
     const prRefs = (await collectPrRefs(session.projectPath)) ?? undefined;
     const baseline = session.data.chainInfo.workResultBaseline;
-    const resultPaths = await discoverWorkResultPaths(session.projectPath, session.data.chainInfo.changedFiles ?? [], baseline);
+    const resultPaths = commitPaths;
     const workLog = await addWorkLog(workspace, {
       task_id: session.data.linkedTaskId,
       task_title: taskCycleTitle(session.data.chainInfo.reviewSummary, session.featureName),
@@ -1395,7 +1426,7 @@ export async function handleSugoPlan(rawArgs: unknown) {
     const completedAt = session.data.chainInfo.workResultReport?.completedAt ?? new Date().toISOString();
     const patchVersion = session.data.mode === "patch" ? session.data.patch?.version : 0;
     const dashboardFiles = await snapshotWorkResultFiles(session.projectPath, resultPaths, session.data.chainInfo.implementationStartedAt ?? session.startedAt, baseline);
-    const sourceRevision = await collectSourceRevision(session.projectPath, resultPaths, session.startedAt);
+    const sourceRevision = verifiedCommit ?? await collectSourceRevision(session.projectPath, resultPaths, session.startedAt);
     const workResult = {
       sourceRevision,
       path: session.data.chainInfo.workResultPath,
@@ -1455,6 +1486,25 @@ export async function handleSugoPlan(rawArgs: unknown) {
       message: session.data.chainInfo.reviewSummary ?? `${session.featureName} 완료`,
       details: activityTaskDetails(session),
     });
+  }
+
+  if (action === "cancel" && session.state !== "DONE" && session.data.linkedWorkspace && session.data.linkedTaskId) {
+    const { linkedWorkspace: workspace, linkedTaskId: taskId, patch } = session.data;
+    const task = await getTask(workspace, taskId);
+    const node = await getRoadmapNode(workspace, taskId);
+    if (task?.status === "in_progress" && (task.patchInfo?.patchVersion === patch?.version || (patch && !task.patchInfo && !node?.workResult))) {
+      const previous = patch ? node?.lineage?.filter(entry => entry.version < patch.version && entry.workResult).at(-1) : undefined;
+      await cancelRoadmapTask(workspace, taskId, patch?.version);
+      await updateTask(workspace, taskId, { status: previous ? "done" : "dropped", patchInfo: null });
+      await reconcileRoadmapWithTasks(workspace, await listTasks(workspace));
+      if (previous?.requirements?.length) {
+        await replaceTaskRequirements(workspace, taskId, previous.requirements.map(requirement => ({
+          ...requirement, level: "subtask", parent: taskId, dependsOn: [],
+        })));
+      }
+      await syncRoadmapSnapshot(workspace, await listRoadmapNodes(workspace));
+    }
+    delete session.data.humanDecisionGate;
   }
 
   // explain_state의 실행 근거. 상태를 실제로 바꾼 성공 action만 기록한다. oracle_done/status/cancel처럼
@@ -1523,6 +1573,7 @@ export async function handleSugoPlan(rawArgs: unknown) {
     completionGrade,
     bypassSummary,
     cancelledAt: session.cancelledAt,
+    patchBranchWarning,
     nextActionHints: session.state === "REVIEW_RUNNING" ? [
       "사용자에게 확인을 묻기 전에 request_review_confirmation으로 현재 차수의 보고서와 변경파일을 먼저 게시하세요. 게시 응답을 확인한 뒤 Dashboard의 리뷰 보고서 HTML 버튼으로 안내하세요. 터미널 선택창에서 미리 승인을 받지 마세요.",
       ...(session.data.linkedWorkspace && session.data.linkedTaskId ? [
