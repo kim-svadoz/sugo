@@ -24330,11 +24330,60 @@ async function drainRetryQueue() {
 }
 
 // src/dashboard/workResultFiles.ts
-import { execFile } from "node:child_process";
-import { readFile as readFile9 } from "node:fs/promises";
+import { execFile as execFile2 } from "node:child_process";
+import { readFile as readFile9, realpath } from "node:fs/promises";
 import { isAbsolute as isAbsolute2, relative, resolve as resolve2, sep } from "node:path";
+import { promisify as promisify2 } from "node:util";
+
+// src/prRefs.ts
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
+async function runGit(args2, cwd) {
+  try {
+    const { stdout } = await execFileAsync("git", args2, { cwd });
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+function parseRemoteUrl(remoteUrl) {
+  const trimmed = remoteUrl.trim();
+  let host;
+  let pathPart;
+  const sshShorthand = trimmed.match(/^git@([^:]+):(.+)$/);
+  if (sshShorthand) {
+    host = sshShorthand[1];
+    pathPart = sshShorthand[2];
+  } else {
+    try {
+      const u = new URL(trimmed);
+      host = u.host;
+      pathPart = u.pathname.replace(/^\//, "");
+    } catch {
+      return null;
+    }
+  }
+  pathPart = pathPart.replace(/\.git$/, "");
+  const segments = pathPart.split("/").filter(Boolean);
+  if (segments.length < 2) return null;
+  const repoSlug = segments[segments.length - 1];
+  const projectKey = segments[segments.length - 2];
+  return { baseUrl: `https://${host}`, projectKey: projectKey.toUpperCase(), repoSlug };
+}
+async function collectPrRefs(projectPath) {
+  const remoteUrl = await runGit(["remote", "get-url", "origin"], projectPath);
+  if (!remoteUrl) return null;
+  const parsed = parseRemoteUrl(remoteUrl);
+  if (!parsed) return null;
+  const sourceBranch = await runGit(["rev-parse", "--abbrev-ref", "HEAD"], projectPath) ?? "HEAD";
+  const remoteHead = await runGit(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], projectPath);
+  const targetBranch = remoteHead?.replace(/^origin\//, "") ?? await runGit(["config", "--get", "init.defaultBranch"], projectPath) ?? (sourceBranch === "HEAD" ? "main" : sourceBranch);
+  return { ...parsed, sourceBranch, targetBranch };
+}
+
+// src/dashboard/workResultFiles.ts
+var execFileAsync2 = promisify2(execFile2);
 var MAX_CONTENT_BYTES = 2e5;
 var MAX_DIFF_BYTES = 4e5;
 var SENSITIVE_PATH = /(^|\/)(\.env(?:\.|$)|\.git\/|\.aws\/|\.ssh\/|credentials?(?:\.|$)|secrets?(?:\.|$)|[^/]+\.(?:pem|key|p12|pfx))|(^|\/)node_modules\//i;
@@ -24354,29 +24403,64 @@ function safeProjectFile(projectPath, path) {
 }
 async function gitOutput(projectPath, args2) {
   try {
-    const { stdout } = await execFileAsync("git", args2, { cwd: projectPath, maxBuffer: MAX_DIFF_BYTES });
+    const { stdout } = await execFileAsync2("git", ["--literal-pathspecs", ...args2], { cwd: projectPath, maxBuffer: MAX_DIFF_BYTES });
     return stdout.slice(0, MAX_DIFF_BYTES);
   } catch {
     return "";
   }
 }
-async function snapshotWorkResultFiles(projectPath, paths, startedAt) {
+async function changedPaths(projectPath, commit) {
+  const [tracked, untracked] = await Promise.all([
+    runGit(["diff", "--name-only", "--no-renames", "--relative", "-z", commit, "--", "."], projectPath),
+    runGit(["ls-files", "--others", "--exclude-standard", "-z", "--", "."], projectPath)
+  ]);
+  if (tracked === null || untracked === null) return null;
+  return [...tracked.split("\0"), ...untracked.split("\0")].filter(Boolean);
+}
+async function captureWorkResultBaseline(projectPath) {
+  const commit = await runGit(["rev-parse", "--verify", "HEAD"], projectPath);
+  if (!commit) return;
+  const preexistingPaths = await changedPaths(projectPath, commit);
+  if (preexistingPaths) return { commit, preexistingPaths };
+}
+async function discoverWorkResultPaths(projectPath, reported, baseline) {
+  if (!baseline) return reported;
+  const changes = await changedPaths(projectPath, baseline.commit);
+  if (!changes) return reported;
+  const existing = new Set(baseline.preexistingPaths);
+  const paths = reported.map((path) => safeProjectFile(projectPath, path)?.relative ?? path);
+  return [.../* @__PURE__ */ new Set([...paths, ...changes.filter((path) => !existing.has(path))])].sort();
+}
+async function snapshotWorkResultFiles(projectPath, paths, startedAt, baseline) {
   return Promise.all(paths.map(async (path) => {
     const safe = safeProjectFile(projectPath, path);
     if (!safe) return { path, change: "modified" };
     const status = await gitOutput(projectPath, ["status", "--porcelain", "--", safe.relative]);
     const code = status.slice(0, 2);
-    const change = code.includes("D") ? "deleted" : code.includes("?") || code.includes("A") ? "added" : "modified";
-    let diff = await gitOutput(projectPath, ["diff", "--no-ext-diff", "--unified=40", "HEAD", "--", safe.relative]);
+    let change = code.includes("D") ? "deleted" : code.includes("?") || code.includes("A") ? "added" : "modified";
+    let diff = await gitOutput(projectPath, ["diff", "--no-ext-diff", "--no-textconv", "--unified=40", "HEAD", "--", safe.relative]);
+    if (baseline && !baseline.preexistingPaths.includes(safe.relative)) {
+      const fromBaseline = await gitOutput(projectPath, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=40", baseline.commit, "--", safe.relative]);
+      if (fromBaseline) {
+        diff = fromBaseline;
+        if (diff.includes("\ndeleted file mode ")) change = "deleted";
+        if (diff.includes("\nnew file mode ")) change = "added";
+      }
+    }
     if (!diff && startedAt) {
       const commits = await gitOutput(projectPath, ["rev-list", "--reverse", `--since=${startedAt}`, "HEAD", "--", safe.relative]);
       const first = commits.trim().split("\n").filter(Boolean)[0];
-      if (first) diff = await gitOutput(projectPath, ["diff", "--no-ext-diff", "--unified=40", `${first}^`, "HEAD", "--", safe.relative]);
+      if (first) diff = await gitOutput(projectPath, ["diff", "--no-ext-diff", "--no-textconv", "--unified=40", `${first}^`, "HEAD", "--", safe.relative]);
     }
     let content;
     if (change !== "deleted") {
       try {
-        const raw = await readFile9(safe.absolute);
+        const resolvedRoot = await realpath(projectPath);
+        const resolvedFile = await realpath(safe.absolute);
+        if (!safeProjectFile(resolvedRoot, resolvedFile) || resolvedFile !== resolve2(resolvedRoot, safe.relative)) {
+          return { path: safe.relative, change, unavailableReason: "\uC2EC\uBCFC\uB9AD \uB9C1\uD06C\uC758 \uB0B4\uC6A9\uC740 \uBCF4\uAD00\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4." };
+        }
+        const raw = await readFile9(resolvedFile);
         if (raw.byteLength <= MAX_CONTENT_BYTES && !raw.includes(0)) content = raw.toString("utf8");
       } catch {
       }
@@ -24384,8 +24468,8 @@ async function snapshotWorkResultFiles(projectPath, paths, startedAt) {
     return { path: safe.relative, change, ...content ? { content } : {}, ...diff ? { diff } : {} };
   }));
 }
-async function snapshotReviewArtifacts(projectPath, paths, startedAt) {
-  const files = await snapshotWorkResultFiles(projectPath, paths, startedAt);
+async function snapshotReviewArtifacts(projectPath, paths, startedAt, baseline) {
+  const files = await snapshotWorkResultFiles(projectPath, paths, startedAt, baseline);
   return sanitizeReviewArtifacts(files);
 }
 
@@ -25010,7 +25094,7 @@ function checkWiringGate(changedFiles, mode, wiringTestAdded) {
   if (!wiringTestAdded) {
     return fail(
       "WIRING_TEST_MISSING",
-      "\uBC30\uC120/\uC124\uC815 \uD30C\uC77C \uBCC0\uACBD(\uB610\uB294 patch \uBAA8\uB4DC)\uC774 \uAC10\uC9C0\uB418\uC5C8\uC2B5\uB2C8\uB2E4. mock \uC5C6\uB294 \uBC30\uC120 \uD14C\uC2A4\uD2B8\uB97C \uCD94\uAC00/\uAC80\uC99D\uD588\uB294\uC9C0(wiringTestAdded)\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4."
+      (mode === "patch" ? "patch\uB294 \uAE30\uC874 \uAE30\uB2A5\uC744 \uC218\uC815\uD558\uBBC0\uB85C \uC124\uC815 \uD30C\uC77C\uC744 \uAC74\uB4DC\uB9AC\uC9C0 \uC54A\uC544\uB3C4 \uC2E4\uD589 \uACBD\uB85C\uC758 \uC5F0\uACB0\uC744 \uD655\uC778\uD569\uB2C8\uB2E4. " : "\uBC30\uC120 \uB610\uB294 \uC124\uC815 \uD30C\uC77C\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. ") + "\uB300\uC0C1 \uC5F0\uACB0\uC744 mock\uC73C\uB85C \uB300\uCCB4\uD558\uC9C0 \uC54A\uB294 \uD1B5\uD569 \uD14C\uC2A4\uD2B8\uB97C \uC2E4\uD589\uD558\uC138\uC694. \uAE30\uC874 \uD14C\uC2A4\uD2B8\uB3C4 \uC774\uBC88 \uC5F0\uACB0\uC744 \uAC80\uC99D\uD558\uBA74 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uD1B5\uACFC\uB97C \uD655\uC778\uD55C \uD6C4 wiringTestAdded\uB97C \uAE30\uB85D\uD558\uC138\uC694."
     );
   }
   return ok();
@@ -28950,7 +29034,7 @@ function errorResult4(errorCode, message) {
 
 // src/version.ts
 function currentSugoVersion() {
-  return true ? "0.76.1" : "0.0.0-dev";
+  return true ? "0.76.2" : "0.0.0-dev";
 }
 
 // src/tools/sugoDelete.ts
@@ -29317,53 +29401,6 @@ ${dispatch}`;
   }).join("\n\n");
 }
 
-// src/prRefs.ts
-import { execFile as execFile2 } from "node:child_process";
-import { promisify as promisify2 } from "node:util";
-var execFileAsync2 = promisify2(execFile2);
-async function runGit(args2, cwd) {
-  try {
-    const { stdout } = await execFileAsync2("git", args2, { cwd });
-    return stdout.trim();
-  } catch {
-    return null;
-  }
-}
-function parseRemoteUrl(remoteUrl) {
-  const trimmed = remoteUrl.trim();
-  let host;
-  let pathPart;
-  const sshShorthand = trimmed.match(/^git@([^:]+):(.+)$/);
-  if (sshShorthand) {
-    host = sshShorthand[1];
-    pathPart = sshShorthand[2];
-  } else {
-    try {
-      const u = new URL(trimmed);
-      host = u.host;
-      pathPart = u.pathname.replace(/^\//, "");
-    } catch {
-      return null;
-    }
-  }
-  pathPart = pathPart.replace(/\.git$/, "");
-  const segments = pathPart.split("/").filter(Boolean);
-  if (segments.length < 2) return null;
-  const repoSlug = segments[segments.length - 1];
-  const projectKey = segments[segments.length - 2];
-  return { baseUrl: `https://${host}`, projectKey: projectKey.toUpperCase(), repoSlug };
-}
-async function collectPrRefs(projectPath) {
-  const remoteUrl = await runGit(["remote", "get-url", "origin"], projectPath);
-  if (!remoteUrl) return null;
-  const parsed = parseRemoteUrl(remoteUrl);
-  if (!parsed) return null;
-  const sourceBranch = await runGit(["rev-parse", "--abbrev-ref", "HEAD"], projectPath) ?? "HEAD";
-  const remoteHead = await runGit(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], projectPath);
-  const targetBranch = remoteHead?.replace(/^origin\//, "") ?? await runGit(["config", "--get", "init.defaultBranch"], projectPath) ?? (sourceBranch === "HEAD" ? "main" : sourceBranch);
-  return { ...parsed, sourceBranch, targetBranch };
-}
-
 // src/gitBranch.ts
 async function currentGitBranch(projectPath) {
   const branch = await runGit(["rev-parse", "--abbrev-ref", "HEAD"], projectPath);
@@ -29456,7 +29493,7 @@ function checkTodoSpecSyncGate(snapshotAtStart, currentContent, syncReason) {
   if (syncReason?.trim()) return ok();
   return fail(
     "TODO_SPEC_SYNC_REQUIRED",
-    "TODO-SPEC.md\uAC00 \uC138\uC158 \uC2DC\uC791 \uC774\uD6C4 \uAC31\uC2E0\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 \uC774\uBC88 \uC138\uC158\uC774 \uB2E4\uB8EC \uD56D\uBAA9\uC744 \uCCB4\uD06C\uD558\uAC70\uB098 \uC0C8\uB85C \uBC1C\uACAC\uB41C \uC794\uC5EC \uD56D\uBAA9\uC744 \uCD94\uAC00\uD558\uC138\uC694. \uC774\uBC88 \uC791\uC5C5\uACFC \uBB34\uAD00\uD558\uBA74 todoSpecSyncReason\uC73C\uB85C \uC0AC\uC720\uB97C \uB0A8\uAE30\uC138\uC694."
+    "TODO-SPEC.md\uC758 \uCCB4\uD06C\uB9AC\uC2A4\uD2B8\uC5D0 \uC138\uC158 \uC2DC\uC791 \uB300\uBE44 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. \uC644\uB8CC\uB428\uC5D0 `- [x] \uCC98\uB9AC\uD55C \uD56D\uBAA9`\uC744 \uCD94\uAC00\uD558\uAC70\uB098, \uB0A8\uC740 \uAC83\uC758 `- [ ] \uC794\uC5EC \uD56D\uBAA9`\uC744 \uAC31\uC2E0\uD558\uC138\uC694. \uC778\uC6A9\uBB38\uACFC \uC124\uBA85 \uC218\uC815\uC740 \uCCB4\uD06C\uB9AC\uC2A4\uD2B8 \uBCC0\uACBD\uC73C\uB85C \uACC4\uC0B0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774\uBC88 \uC791\uC5C5\uACFC \uBB34\uAD00\uD558\uBA74 todoSpecSyncReason\uC73C\uB85C \uC0AC\uC720\uB97C \uB0A8\uAE30\uC138\uC694."
   );
 }
 
@@ -29745,17 +29782,23 @@ async function handleSugoOverview(rawArgs) {
 
 // src/sourceRevision.ts
 import { createHash as createHash5 } from "node:crypto";
-import { readFile as readFile23 } from "node:fs/promises";
+import { lstat, readFile as readFile23, readlink, realpath as realpath2 } from "node:fs/promises";
 import { relative as relative5, resolve as resolve10, isAbsolute as isAbsolute6 } from "node:path";
 async function collectSourceRevision(projectPath, changedFiles, startedAt) {
   const paths = [...new Set(changedFiles.map((f) => relative5(projectPath, resolve10(projectPath, f)).replace(/\\/g, "/")))].sort();
   if (!paths.length || paths.some((p) => !p || p.startsWith("../") || isAbsolute6(p))) return void 0;
   const head = await runGit(["rev-parse", "HEAD"], projectPath);
   if (!head || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return void 0;
+  const root = await realpath2(projectPath);
   const files = [];
   for (const path of paths) {
     try {
-      files.push({ path, hash: createHash5("sha256").update(await readFile23(resolve10(projectPath, path))).digest("hex") });
+      const absolute = resolve10(root, path);
+      const stat7 = await lstat(absolute);
+      if (await realpath2(resolve10(absolute, "..")) !== resolve10(absolute, "..")) return void 0;
+      if (!stat7.isSymbolicLink() && !stat7.isFile()) return void 0;
+      const bytes = stat7.isSymbolicLink() ? await readlink(absolute, { encoding: "buffer" }) : await readFile23(absolute);
+      files.push({ path, hash: createHash5("sha256").update(bytes).digest("hex") });
     } catch (e) {
       if (e.code !== "ENOENT") return void 0;
       files.push({ path, hash: "deleted" });
@@ -29820,11 +29863,11 @@ async function scanForSpringBootTestAnnotation(projectPath) {
 
 // src/feature.ts
 init_fsUtil();
-import { mkdir as mkdir15, readFile as readFile25, realpath as realpath2 } from "node:fs/promises";
+import { mkdir as mkdir15, readFile as readFile25, realpath as realpath4 } from "node:fs/promises";
 import { dirname as dirname11, extname as extname2, join as join28 } from "node:path";
 
 // src/patch.ts
-import { realpath, readdir as readdir10, stat as stat3 } from "node:fs/promises";
+import { realpath as realpath3, readdir as readdir10, stat as stat3 } from "node:fs/promises";
 import { basename as basename3, dirname as dirname10, join as join27, relative as relative6, resolve as resolve11, sep as sep3 } from "node:path";
 var PatchEntryError = class extends Error {
   constructor(code, message) {
@@ -29936,8 +29979,8 @@ async function resolvePatchContext(workResultPath, projectPath) {
     throw new PatchEntryError("PATCH_WORK_RESULT_NOT_FOUND", `work-result \uD30C\uC77C\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${workResultPath}`);
   }
   if (projectPath) {
-    const featuresRoot = await realpath(resolve11(projectPath, "sugo", "features")).catch(() => resolve11(projectPath, "sugo", "features"));
-    const canonicalFeatureDir = await realpath(featureDir).catch(() => featureDir);
+    const featuresRoot = await realpath3(resolve11(projectPath, "sugo", "features")).catch(() => resolve11(projectPath, "sugo", "features"));
+    const canonicalFeatureDir = await realpath3(featureDir).catch(() => featureDir);
     const rel = relative6(featuresRoot, canonicalFeatureDir);
     if (rel === "" || rel === ".." || rel.startsWith(`..${sep3}`) || resolve11(featuresRoot, rel) !== canonicalFeatureDir) {
       throw new PatchEntryError("PATCH_PROJECT_MISMATCH", `work-result\uAC00 \uB300\uC0C1 \uD504\uB85C\uC81D\uD2B8\uC758 sugo/features\uC5D0 \uC18D\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${workResultPath}`);
@@ -29976,17 +30019,17 @@ async function copyPrdImages(specPath, featurePath, content) {
     ([, name2]) => name2 ?? ""
   ).filter((name2) => planningImageExtensions.has(extname2(name2).toLowerCase())));
   if (names.size === 0) return;
-  const sourceDir = join28(await realpath2(dirname11(specPath)), "images");
-  if (await realpath2(sourceDir) !== sourceDir) throw new Error("SPEC images directory must be beside spec.md");
-  const targetDir = join28(await realpath2(featurePath), "images");
+  const sourceDir = join28(await realpath4(dirname11(specPath)), "images");
+  if (await realpath4(sourceDir) !== sourceDir) throw new Error("SPEC images directory must be beside spec.md");
+  const targetDir = join28(await realpath4(featurePath), "images");
   await mkdir15(targetDir, { recursive: true });
-  if (await realpath2(targetDir) !== targetDir) throw new Error("PRD images directory must be beside prd.md");
+  if (await realpath4(targetDir) !== targetDir) throw new Error("PRD images directory must be beside prd.md");
   for (const name2 of names) {
     const source = join28(sourceDir, name2);
-    if (await realpath2(source) !== source) throw new Error(`SPEC image must be a local file: ${name2}`);
+    if (await realpath4(source) !== source) throw new Error(`SPEC image must be a local file: ${name2}`);
     const image = await readFile25(source);
     const target = join28(targetDir, name2);
-    const existing = await realpath2(target).catch((error3) => {
+    const existing = await realpath4(target).catch((error3) => {
       if (error3.code === "ENOENT") return null;
       throw error3;
     });
@@ -32481,7 +32524,8 @@ async function handleSugoPlan(rawArgs) {
     session.data.chainInfo = {
       ...session.data.chainInfo,
       implementationCycle: (session.data.chainInfo.implementationCycle ?? 0) + 1,
-      implementationStartedAt: (/* @__PURE__ */ new Date()).toISOString()
+      implementationStartedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      workResultBaseline: session.data.chainInfo.workResultBaseline ?? (session.data.postHocCapture ? void 0 : await captureWorkResultBaseline(session.projectPath))
     };
   }
   if (action === "code_start" && existing && (existing.state === "TEST_DONE" || existing.state === "REVIEW_RUNNING")) {
@@ -33008,12 +33052,14 @@ ${args2.prdContent}` : args2.prdContent;
   if (action === "commit" && session.data.linkedWorkspace && session.data.linkedTaskId) {
     const workspace = session.data.linkedWorkspace;
     const prRefs = await collectPrRefs(session.projectPath) ?? void 0;
+    const baseline = session.data.chainInfo.workResultBaseline;
+    const resultPaths = await discoverWorkResultPaths(session.projectPath, session.data.chainInfo.changedFiles ?? [], baseline);
     const workLog = await addWorkLog(workspace, {
       task_id: session.data.linkedTaskId,
       task_title: taskCycleTitle(session.data.chainInfo.reviewSummary, session.featureName),
       completed_at: (/* @__PURE__ */ new Date()).toISOString(),
       summary: session.data.chainInfo.reviewSummary,
-      files_changed: session.data.chainInfo.changedFiles,
+      files_changed: resultPaths,
       metrics: {
         estimatedHumanHours: session.data.chainInfo.humanHoursEstimate?.estimatedHumanHours,
         aiExecutionMinutes: session.data.chainInfo.humanHoursEstimate?.aiExecutionMinutes,
@@ -33030,8 +33076,8 @@ ${args2.prdContent}` : args2.prdContent;
     await reconcileRoadmapWithTasks(workspace, await listTasks(workspace));
     const completedAt = session.data.chainInfo.workResultReport?.completedAt ?? (/* @__PURE__ */ new Date()).toISOString();
     const patchVersion = session.data.mode === "patch" ? session.data.patch?.version : 0;
-    const dashboardFiles = await snapshotWorkResultFiles(session.projectPath, session.data.chainInfo.changedFiles, session.data.chainInfo.implementationStartedAt ?? session.startedAt);
-    const sourceRevision = await collectSourceRevision(session.projectPath, session.data.chainInfo.changedFiles ?? [], session.startedAt);
+    const dashboardFiles = await snapshotWorkResultFiles(session.projectPath, resultPaths, session.data.chainInfo.implementationStartedAt ?? session.startedAt, baseline);
+    const sourceRevision = await collectSourceRevision(session.projectPath, resultPaths, session.startedAt);
     const workResult = {
       sourceRevision,
       path: session.data.chainInfo.workResultPath,
@@ -33059,7 +33105,7 @@ ${args2.prdContent}` : args2.prdContent;
         prdContent: completedPrd
       }),
       summary: session.data.chainInfo.reviewSummary,
-      changedFiles: session.data.chainInfo.changedFiles,
+      changedFiles: resultPaths,
       seed: session.data.seed,
       runtimeVerified: session.data.chainInfo.runtimeVerified,
       wiringVerified: session.data.chainInfo.wiringVerified
@@ -33141,6 +33187,9 @@ ${args2.prdContent}` : args2.prdContent;
     cancelledAt: session.cancelledAt,
     nextActionHints: session.state === "REVIEW_RUNNING" ? [
       "\uC0AC\uC6A9\uC790\uC5D0\uAC8C \uD655\uC778\uC744 \uBB3B\uAE30 \uC804\uC5D0 request_review_confirmation\uC73C\uB85C \uD604\uC7AC \uCC28\uC218\uC758 \uBCF4\uACE0\uC11C\uC640 \uBCC0\uACBD\uD30C\uC77C\uC744 \uBA3C\uC800 \uAC8C\uC2DC\uD558\uC138\uC694. \uAC8C\uC2DC \uC751\uB2F5\uC744 \uD655\uC778\uD55C \uB4A4 Dashboard\uC758 \uB9AC\uBDF0 \uBCF4\uACE0\uC11C HTML \uBC84\uD2BC\uC73C\uB85C \uC548\uB0B4\uD558\uC138\uC694. \uD130\uBBF8\uB110 \uC120\uD0DD\uCC3D\uC5D0\uC11C \uBBF8\uB9AC \uC2B9\uC778\uC744 \uBC1B\uC9C0 \uB9C8\uC138\uC694.",
+      ...session.data.linkedWorkspace && session.data.linkedTaskId ? [
+        `sugo_roadmap(action:"request_review_confirmation", workspace:${JSON.stringify(session.data.linkedWorkspace)}, id:${JSON.stringify(session.data.linkedTaskId)}, sessionId:${JSON.stringify(session.id)}, reviewPacket:...)`
+      ] : [],
       ...result3.nextActionHints ?? []
     ] : result3.nextActionHints ?? [],
     // DONE까지 남은 경로와 지금 막고 있는 것 — 막다른 길에 들어가기 전에 보이게 한다.
@@ -34253,10 +34302,13 @@ async function handleSugoRoadmap(rawArgs) {
         return errorResult13("BLOCKER_TARGET_MISMATCH", "\uD604\uC7AC \uC138\uC158\uC5D0 \uC5F0\uACB0\uB41C \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4/Task\uC640 \uD655\uC778 \uC694\uCCAD \uB300\uC0C1\uC774 \uB2E4\uB985\uB2C8\uB2E4.");
       }
       const consoleState = await controlConsole("start");
+      const baseline = session.data.chainInfo.workResultBaseline;
+      const paths = await discoverWorkResultPaths(session.projectPath, session.data.chainInfo.changedFiles ?? [], baseline);
       const files = await snapshotReviewArtifacts(
         session.projectPath,
-        session.data.chainInfo.changedFiles ?? [],
-        session.data.chainInfo.implementationStartedAt ?? session.startedAt
+        paths,
+        session.data.chainInfo.implementationStartedAt ?? session.startedAt,
+        baseline
       );
       const patchVersion = session.data.mode === "patch" ? session.data.patch?.version ?? 0 : 0;
       const round = ((await getRoadmapNode(args2.workspace, args2.id))?.reviewRounds ?? []).filter((item) => item.sessionId === args2.sessionId).length + 1;
@@ -35896,7 +35948,7 @@ function errorResult18(errorCode, message) {
 // src/work/gitHistory.ts
 init_fsUtil();
 import { execFile as execFile4 } from "node:child_process";
-import { mkdir as mkdir23, realpath as realpath3 } from "node:fs/promises";
+import { mkdir as mkdir23, realpath as realpath5 } from "node:fs/promises";
 import { isAbsolute as isAbsolute9, join as join39, relative as relative9, resolve as resolve15, sep as sep6 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 var execFileAsync3 = promisify4(execFile4);
@@ -35912,7 +35964,7 @@ async function repositoryScopes(projects) {
   for (const project of projects) {
     const root = await git2(project, ["rev-parse", "--show-toplevel"]);
     if (!root) continue;
-    const [canonicalRoot, canonicalProject] = await Promise.all([realpath3(resolve15(root)), realpath3(resolve15(project))]);
+    const [canonicalRoot, canonicalProject] = await Promise.all([realpath5(resolve15(root)), realpath5(resolve15(project))]);
     const rel = relative9(canonicalRoot, canonicalProject);
     if (isAbsolute9(rel) || rel === ".." || rel.startsWith(`..${sep6}`)) continue;
     const paths = byRoot.get(root) ?? /* @__PURE__ */ new Set();

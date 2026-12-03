@@ -11,7 +11,7 @@ import { checkContractEvidenceGate, checkContractStartedGate, resolveContractReq
 import { activityForPlanTransition, emitActivity, activityTaskDetails } from "../dashboard/activity.js";
 import { resolveDashboardConfig } from "../dashboard/config.js";
 import { fetchBlockerDecision, fetchCalibratedRatio, fetchUnlinkedSpecDrafts, updateScheduleSpecField } from "../dashboard/fetch.js";
-import { snapshotWorkResultFiles } from "../dashboard/workResultFiles.js";
+import { captureWorkResultBaseline, discoverWorkResultPaths, snapshotWorkResultFiles } from "../dashboard/workResultFiles.js";
 import { syncRoadmapSnapshot } from "../dashboard/sync.js";
 import { collectPrRefs } from "../prRefs.js";
 import { validateIntegration, validateManifest, type DecomposeManifest } from "../decompose.js";
@@ -729,7 +729,8 @@ export async function handleSugoPlan(rawArgs: unknown) {
   if (action === "code_start") {
     session.data.chainInfo = { ...session.data.chainInfo,
       implementationCycle: (session.data.chainInfo.implementationCycle ?? 0) + 1,
-      implementationStartedAt: new Date().toISOString() };
+      implementationStartedAt: new Date().toISOString(),
+      workResultBaseline: session.data.chainInfo.workResultBaseline ?? (session.data.postHocCapture ? undefined : await captureWorkResultBaseline(session.projectPath)) };
   }
 
   // ── 판단품질 측정용 신호: TEST_DONE/REVIEW_RUNNING에서 code_start로 역방향 재진입하면
@@ -1367,12 +1368,14 @@ export async function handleSugoPlan(rawArgs: unknown) {
     // ── prRefs: 완료 시점에 git 원격/브랜치를 읽어 대시보드 "Create PR" 버튼을 급전한다.
     // git 저장소가 아니거나 원격이 없으면 조용히 undefined(막지 않음).
     const prRefs = (await collectPrRefs(session.projectPath)) ?? undefined;
+    const baseline = session.data.chainInfo.workResultBaseline;
+    const resultPaths = await discoverWorkResultPaths(session.projectPath, session.data.chainInfo.changedFiles ?? [], baseline);
     const workLog = await addWorkLog(workspace, {
       task_id: session.data.linkedTaskId,
       task_title: taskCycleTitle(session.data.chainInfo.reviewSummary, session.featureName),
       completed_at: new Date().toISOString(),
       summary: session.data.chainInfo.reviewSummary,
-      files_changed: session.data.chainInfo.changedFiles,
+      files_changed: resultPaths,
       metrics: {
         estimatedHumanHours: session.data.chainInfo.humanHoursEstimate?.estimatedHumanHours,
         aiExecutionMinutes: session.data.chainInfo.humanHoursEstimate?.aiExecutionMinutes,
@@ -1391,8 +1394,8 @@ export async function handleSugoPlan(rawArgs: unknown) {
     await reconcileRoadmapWithTasks(workspace, await listTasks(workspace));
     const completedAt = session.data.chainInfo.workResultReport?.completedAt ?? new Date().toISOString();
     const patchVersion = session.data.mode === "patch" ? session.data.patch?.version : 0;
-    const dashboardFiles = await snapshotWorkResultFiles(session.projectPath, session.data.chainInfo.changedFiles, session.data.chainInfo.implementationStartedAt ?? session.startedAt);
-    const sourceRevision = await collectSourceRevision(session.projectPath, session.data.chainInfo.changedFiles ?? [], session.startedAt);
+    const dashboardFiles = await snapshotWorkResultFiles(session.projectPath, resultPaths, session.data.chainInfo.implementationStartedAt ?? session.startedAt, baseline);
+    const sourceRevision = await collectSourceRevision(session.projectPath, resultPaths, session.startedAt);
     const workResult = {
       sourceRevision,
       path: session.data.chainInfo.workResultPath,
@@ -1422,7 +1425,7 @@ export async function handleSugoPlan(rawArgs: unknown) {
         prdContent: completedPrd,
       }),
       summary: session.data.chainInfo.reviewSummary,
-      changedFiles: session.data.chainInfo.changedFiles,
+      changedFiles: resultPaths,
       seed: session.data.seed,
       runtimeVerified: session.data.chainInfo.runtimeVerified,
       wiringVerified: session.data.chainInfo.wiringVerified,
@@ -1522,6 +1525,9 @@ export async function handleSugoPlan(rawArgs: unknown) {
     cancelledAt: session.cancelledAt,
     nextActionHints: session.state === "REVIEW_RUNNING" ? [
       "사용자에게 확인을 묻기 전에 request_review_confirmation으로 현재 차수의 보고서와 변경파일을 먼저 게시하세요. 게시 응답을 확인한 뒤 Dashboard의 리뷰 보고서 HTML 버튼으로 안내하세요. 터미널 선택창에서 미리 승인을 받지 마세요.",
+      ...(session.data.linkedWorkspace && session.data.linkedTaskId ? [
+        `sugo_roadmap(action:"request_review_confirmation", workspace:${JSON.stringify(session.data.linkedWorkspace)}, id:${JSON.stringify(session.data.linkedTaskId)}, sessionId:${JSON.stringify(session.id)}, reviewPacket:...)`,
+      ] : []),
       ...(result.nextActionHints ?? []),
     ] : result.nextActionHints ?? [],
     // DONE까지 남은 경로와 지금 막고 있는 것 — 막다른 길에 들어가기 전에 보이게 한다.

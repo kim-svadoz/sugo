@@ -420,9 +420,16 @@ async function drainRetryQueue() {
 }
 
 // src/dashboard/workResultFiles.ts
+import { execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2 } from "node:util";
+
+// src/prRefs.ts
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
+
+// src/dashboard/workResultFiles.ts
+var execFileAsync2 = promisify2(execFile2);
 var SENSITIVE_PATH = /(^|\/)(\.env(?:\.|$)|\.git\/|\.aws\/|\.ssh\/|credentials?(?:\.|$)|secrets?(?:\.|$)|[^/]+\.(?:pem|key|p12|pfx))|(^|\/)node_modules\//i;
 function sanitizeReviewArtifacts(files) {
   return files.map((file) => {

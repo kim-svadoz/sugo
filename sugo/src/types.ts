@@ -76,6 +76,7 @@ export interface CodeGateAudit {
 export interface ChainInfo {
   implementationCycle?: number;
   implementationStartedAt?: string;
+  workResultBaseline?: import("./dashboard/workResultFiles.js").WorkResultBaseline;
   changedFiles: string[];
   analyzeAttempts: number;
   /** sugo_analyze 호출 계약이 성공했는지. lexical verdict 통과 여부가 아니다. */

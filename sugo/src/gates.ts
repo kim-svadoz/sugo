@@ -103,7 +103,8 @@ export function checkWiringGate(changedFiles: string[], mode: "plan" | "patch", 
   if (!wiringTestAdded) {
     return fail(
       "WIRING_TEST_MISSING",
-      "배선/설정 파일 변경(또는 patch 모드)이 감지되었습니다. mock 없는 배선 테스트를 추가/검증했는지(wiringTestAdded)가 필요합니다.",
+      (mode === "patch" ? "patch는 기존 기능을 수정하므로 설정 파일을 건드리지 않아도 실행 경로의 연결을 확인합니다. " : "배선 또는 설정 파일이 변경되었습니다. ") +
+      "대상 연결을 mock으로 대체하지 않는 통합 테스트를 실행하세요. 기존 테스트도 이번 연결을 검증하면 사용할 수 있습니다. 통과를 확인한 후 wiringTestAdded를 기록하세요.",
     );
   }
   return ok();

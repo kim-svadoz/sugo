@@ -1612,9 +1612,16 @@ async function pushEvent(endpoint, method, data, timeoutMs = DEFAULT_TIMEOUT_MS)
 }
 
 // src/dashboard/workResultFiles.ts
+import { execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2 } from "node:util";
+
+// src/prRefs.ts
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
+
+// src/dashboard/workResultFiles.ts
+var execFileAsync2 = promisify2(execFile2);
 
 // src/dashboard/sync.ts
 async function syncWorkspace(ws) {

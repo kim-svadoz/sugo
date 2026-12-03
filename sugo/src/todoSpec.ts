@@ -140,6 +140,6 @@ export function checkTodoSpecSyncGate(
   if (syncReason?.trim()) return ok();
   return fail(
     "TODO_SPEC_SYNC_REQUIRED",
-    "TODO-SPEC.md가 세션 시작 이후 갱신되지 않았습니다 — 이번 세션이 다룬 항목을 체크하거나 새로 발견된 잔여 항목을 추가하세요. 이번 작업과 무관하면 todoSpecSyncReason으로 사유를 남기세요.",
+    "TODO-SPEC.md의 체크리스트에 세션 시작 대비 변경이 없습니다. 완료됨에 `- [x] 처리한 항목`을 추가하거나, 남은 것의 `- [ ] 잔여 항목`을 갱신하세요. 인용문과 설명 수정은 체크리스트 변경으로 계산하지 않습니다. 이번 작업과 무관하면 todoSpecSyncReason으로 사유를 남기세요.",
   );
 }

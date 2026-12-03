@@ -22,7 +22,7 @@ import { controlConsole } from "../lifecycle/consoleOnDemand.js";
 import { loadSession, saveSession, sessionExists } from "../session.js";
 import { assessSession } from "../ontology/sessionAssessment.js";
 import { buildReviewConfirmationBlocker, isReviewApproval, reviewDecisionResumeAction } from "../reviewConfirmation.js";
-import { snapshotReviewArtifacts } from "../dashboard/workResultFiles.js";
+import { discoverWorkResultPaths, snapshotReviewArtifacts } from "../dashboard/workResultFiles.js";
 import { activityTaskDetails, emitActivity, reviewConfirmationActivity } from "../dashboard/activity.js";
 import { syncReviewArtifacts } from "../dashboard/sync.js";
 import { buildWorkResultReport } from "../workResultReport.js";
@@ -229,10 +229,13 @@ export async function handleSugoRoadmap(rawArgs: unknown): Promise<ToolResult> {
       }
       // 사람이 승인할 화면이 필요하므로 이때 Console을 띄운다.
       const consoleState = await controlConsole("start");
+      const baseline = session.data.chainInfo.workResultBaseline;
+      const paths = await discoverWorkResultPaths(session.projectPath, session.data.chainInfo.changedFiles ?? [], baseline);
       const files = await snapshotReviewArtifacts(
         session.projectPath,
-        session.data.chainInfo.changedFiles ?? [],
+        paths,
         session.data.chainInfo.implementationStartedAt ?? session.startedAt,
+        baseline,
       );
       const patchVersion = session.data.mode === "patch" ? session.data.patch?.version ?? 0 : 0;
       const round = ((await getRoadmapNode(args.workspace, args.id))?.reviewRounds ?? []).filter((item) => item.sessionId === args.sessionId).length + 1;
