@@ -2994,7 +2994,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve18.call(this, root, ref);
+      let _sch = resolve19.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a = root.localRefs) === null || _a === void 0 ? void 0 : _a[ref];
         const { schemaId } = this.opts;
@@ -3021,7 +3021,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve18(root, ref) {
+    function resolve19(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3652,7 +3652,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve18(baseURI, relativeURI, options) {
+    function resolve19(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const resolved = resolveComponent(parse3(baseURI, schemelessOptions), parse3(relativeURI, schemelessOptions), schemelessOptions, true);
       schemelessOptions.skipEscape = true;
@@ -3910,7 +3910,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize3,
-      resolve: resolve18,
+      resolve: resolve19,
       resolveComponent,
       equal,
       serialize,
@@ -21827,7 +21827,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve18) => setTimeout(resolve18, pollInterval));
+        await new Promise((resolve19) => setTimeout(resolve19, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error3) {
@@ -21844,7 +21844,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve18, reject) => {
+    return new Promise((resolve19, reject) => {
       const earlyReject = (error3) => {
         reject(error3);
       };
@@ -21922,7 +21922,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve18(parseResult.data);
+            resolve19(parseResult.data);
           }
         } catch (error3) {
           reject(error3);
@@ -22183,12 +22183,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve18, reject) => {
+    return new Promise((resolve19, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve18, interval);
+      const timeoutId = setTimeout(resolve19, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -23288,7 +23288,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve18) => setTimeout(resolve18, pollInterval));
+      await new Promise((resolve19) => setTimeout(resolve19, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -23937,12 +23937,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve18) => {
+    return new Promise((resolve19) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve18();
+        resolve19();
       } else {
-        this._stdout.once("drain", resolve18);
+        this._stdout.once("drain", resolve19);
       }
     });
   }
@@ -29034,7 +29034,7 @@ function errorResult4(errorCode, message) {
 
 // src/version.ts
 function currentSugoVersion() {
-  return true ? "0.76.3" : "0.0.0-dev";
+  return true ? "0.76.4" : "0.0.0-dev";
 }
 
 // src/tools/sugoDelete.ts
@@ -29780,649 +29780,6 @@ async function handleSugoOverview(rawArgs) {
   return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
 }
 
-// src/sourceRevision.ts
-import { createHash as createHash5 } from "node:crypto";
-import { lstat, readFile as readFile23, readlink, realpath as realpath2 } from "node:fs/promises";
-import { relative as relative5, resolve as resolve10, isAbsolute as isAbsolute6 } from "node:path";
-async function collectSourceRevision(projectPath, changedFiles, startedAt, baselineCommit) {
-  const paths = [...new Set(changedFiles.map((f) => relative5(projectPath, resolve10(projectPath, f)).replace(/\\/g, "/")))].sort();
-  if (!paths.length || paths.some((p) => !p || p.startsWith("../") || isAbsolute6(p))) return void 0;
-  const head = await runGit(["rev-parse", "HEAD"], projectPath);
-  if (!head || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return void 0;
-  const root = await realpath2(projectPath);
-  const files = [];
-  for (const path of paths) {
-    try {
-      const absolute = resolve10(root, path);
-      const stat7 = await lstat(absolute);
-      if (await realpath2(resolve10(absolute, "..")) !== resolve10(absolute, "..")) return void 0;
-      if (!stat7.isSymbolicLink() && !stat7.isFile()) return void 0;
-      const bytes = stat7.isSymbolicLink() ? await readlink(absolute, { encoding: "buffer" }) : await readFile23(absolute);
-      files.push({ path, hash: createHash5("sha256").update(bytes).digest("hex") });
-    } catch (e) {
-      if (e.code !== "ENOENT") return void 0;
-      files.push({ path, hash: "deleted" });
-    }
-  }
-  const status = await runGit(["--literal-pathspecs", "status", "--porcelain", "--", ...paths], projectPath);
-  const time3 = await runGit(["--literal-pathspecs", "log", "-1", "--format=%ct", "--", ...paths], projectPath);
-  let committed = status === "" && Number(time3) >= Math.floor(Date.parse(startedAt) / 1e3);
-  if (baselineCommit && committed) {
-    const [ancestor, changed] = await Promise.all([
-      runGit(["merge-base", "--is-ancestor", baselineCommit, head], projectPath),
-      runGit(["--literal-pathspecs", "diff", "--name-only", "--no-renames", "--relative", "-z", baselineCommit, head, "--", ...paths], projectPath)
-    ]);
-    const committedPaths = new Set(changed?.split("\0") ?? []);
-    committed = ancestor === "" && paths.every((path) => committedPaths.has(path));
-  }
-  return { projectPath, commit: committed ? head : void 0, recordedAt: (/* @__PURE__ */ new Date()).toISOString(), state: committed ? "committed" : "pending", files };
-}
-
-// src/tools/sugoPlan.ts
-import { readFile as readFile28 } from "node:fs/promises";
-
-// src/bootable.ts
-init_config();
-async function isProjectBootable(projectPath) {
-  const config2 = await loadProjectConfig(projectPath);
-  return (config2?.detectedStack.frameworks ?? []).some((f) => f.id.startsWith("framework/spring"));
-}
-
-// src/bootScan.ts
-import { readdir as readdir9, readFile as readFile24 } from "node:fs/promises";
-import { join as join26 } from "node:path";
-var EXCLUDED_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "target", "out", ".gradle", "sugo"]);
-var MAX_FILES4 = 2e3;
-var MAX_FILE_BYTES4 = 3e5;
-async function collectJavaFiles(dir, acc) {
-  if (acc.length >= MAX_FILES4) return;
-  let entries;
-  try {
-    entries = await readdir9(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    if (acc.length >= MAX_FILES4) return;
-    if (entry.isDirectory()) {
-      if (EXCLUDED_DIRS.has(entry.name)) continue;
-      await collectJavaFiles(join26(dir, entry.name), acc);
-    } else if (entry.isFile() && entry.name.endsWith(".java")) {
-      acc.push(join26(dir, entry.name));
-    }
-  }
-}
-async function scanForSpringBootTestAnnotation(projectPath) {
-  const files = [];
-  await collectJavaFiles(projectPath, files);
-  const testFiles = files.filter((f) => /(Test|Tests|IT)\.java$/.test(f));
-  const candidates = testFiles.length > 0 ? testFiles : files;
-  for (const file of candidates) {
-    try {
-      const content = await readFile24(file, "utf-8");
-      if (content.length > MAX_FILE_BYTES4) continue;
-      if (hasValidSpringBootTestAnnotation([content])) return true;
-    } catch {
-      continue;
-    }
-  }
-  return false;
-}
-
-// src/feature.ts
-init_fsUtil();
-import { mkdir as mkdir15, readFile as readFile25, realpath as realpath4 } from "node:fs/promises";
-import { dirname as dirname11, extname as extname2, join as join28 } from "node:path";
-
-// src/patch.ts
-import { realpath as realpath3, readdir as readdir10, stat as stat3 } from "node:fs/promises";
-import { basename as basename3, dirname as dirname10, join as join27, relative as relative6, resolve as resolve11, sep as sep3 } from "node:path";
-var PatchEntryError = class extends Error {
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-};
-var PostHocEntryError = class extends Error {
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-};
-function lines(value) {
-  return value ? value.split("\n").map((line) => line.trim()).filter(Boolean) : [];
-}
-function normalizeRepoPath(path) {
-  return path.replace(/\\/g, "/").replace(/^\.\//, "");
-}
-function selectConfirmedFiles(available, requested) {
-  if (requested === void 0) return available;
-  const selected = [...new Set(requested.map(normalizeRepoPath).filter(Boolean))].sort();
-  if (selected.length === 0) {
-    throw new PostHocEntryError("POST_HOC_SCOPE_REQUIRED", "\uC5F0\uACB0\uD560 \uBCC0\uACBD \uD30C\uC77C\uC744 \uD655\uC778\uD55C \uB4A4 \uBA85\uC2DC\uD574\uC57C \uD569\uB2C8\uB2E4.");
-  }
-  const availableSet = new Set(available);
-  const invalid = selected.filter((path) => path.startsWith("../") || path.startsWith("/") || !availableSet.has(path));
-  if (invalid.length > 0) {
-    throw new PostHocEntryError("POST_HOC_SCOPE_INVALID", `\uD604\uC7AC Git \uBCC0\uACBD\uC5D0 \uC5C6\uB294 \uD30C\uC77C\uC740 \uC5F0\uACB0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${invalid.join(", ")}`);
-  }
-  return selected;
-}
-async function capturePostHocBaseline(projectPath, requestedBaseRevision, excludedPaths = [], requestedChangedFiles) {
-  const head = await runGit(["rev-parse", "HEAD"], projectPath);
-  if (!head || !/^[0-9a-f]{40,64}$/.test(head)) {
-    throw new PostHocEntryError("POST_HOC_GIT_REQUIRED", "\uC0AC\uD6C4 patch \uC5F0\uACB0\uC740 Git \uC800\uC7A5\uC18C\uC640 HEAD\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
-  }
-  const excluded = excludedPaths.map((path) => relative6(projectPath, path).replace(/\\/g, "/").replace(/\/$/, ""));
-  const keep = (path) => !excluded.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
-  const dirtyFiles = [.../* @__PURE__ */ new Set([
-    ...lines(await runGit(["diff", "--name-only", "HEAD"], projectPath)),
-    ...lines(await runGit(["ls-files", "--others", "--exclude-standard"], projectPath))
-  ])].filter(keep).sort();
-  if (dirtyFiles.length > 0 && !requestedBaseRevision) {
-    return { baselineRevision: head, headAtCapture: head, changedFiles: selectConfirmedFiles(dirtyFiles, requestedChangedFiles), source: "working-tree", capturedAt: (/* @__PURE__ */ new Date()).toISOString() };
-  }
-  if (!requestedBaseRevision) {
-    throw new PostHocEntryError("POST_HOC_BASELINE_REQUIRED", "\uC774\uBBF8 \uCEE4\uBC0B\uB41C \uBCC0\uACBD\uC740 \uBCC0\uACBD \uC804 Git revision\uC744 \uC9C0\uC815\uD574\uC57C \uD569\uB2C8\uB2E4.");
-  }
-  const base = await runGit(["rev-parse", `${requestedBaseRevision}^{commit}`], projectPath);
-  if (!base || !/^[0-9a-f]{40,64}$/.test(base)) {
-    throw new PostHocEntryError("POST_HOC_BASELINE_INVALID", "\uC9C0\uC815\uD55C \uBCC0\uACBD \uC804 Git revision\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
-  }
-  const ancestor = await runGit(["merge-base", "--is-ancestor", base, head], projectPath);
-  if (ancestor === null) {
-    throw new PostHocEntryError("POST_HOC_BASELINE_INVALID", "\uC9C0\uC815\uD55C revision\uC774 \uD604\uC7AC HEAD\uC758 \uC870\uC0C1\uC774 \uC544\uB2D9\uB2C8\uB2E4.");
-  }
-  const committedFiles = lines(await runGit(["diff", "--name-only", `${base}..${head}`], projectPath)).filter(keep);
-  const availableFiles = [.../* @__PURE__ */ new Set([...committedFiles, ...dirtyFiles])].sort();
-  const changedFiles = selectConfirmedFiles(availableFiles, requestedChangedFiles);
-  if (changedFiles.length === 0) {
-    throw new PostHocEntryError("POST_HOC_NO_CHANGES", "\uC9C0\uC815\uD55C \uAE30\uC900\uC120 \uC774\uD6C4 \uC5F0\uACB0\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
-  }
-  return { baselineRevision: base, headAtCapture: head, changedFiles, source: dirtyFiles.length > 0 ? "mixed" : "committed-range", capturedAt: (/* @__PURE__ */ new Date()).toISOString() };
-}
-var PATCH_FILE_RE = /^(prd|work-result)-patch-v(\d+)\.md$/i;
-var PRD_PATCH_RE = /^prd-patch-v(\d+)\.md$/i;
-function computeNextPatchVersion(filenames) {
-  let max = 0;
-  for (const name2 of filenames) {
-    const m = name2.match(PATCH_FILE_RE);
-    if (m) max = Math.max(max, Number(m[2]));
-  }
-  return max + 1;
-}
-function findLatestPrdPatchFilename(filenames) {
-  let best = null;
-  for (const name2 of filenames) {
-    const m = name2.match(PRD_PATCH_RE);
-    if (!m) continue;
-    const version2 = Number(m[1]);
-    if (!best || version2 > best.version) best = { name: name2, version: version2 };
-  }
-  return best?.name ?? null;
-}
-function patchPrdFilename(version2) {
-  return `PRD-patch-v${version2}.md`;
-}
-function patchWorkResultFilename(version2) {
-  return `work-result-patch-v${version2}.md`;
-}
-async function resolvePatchContext(workResultPath, projectPath) {
-  const resolvedWorkResult = resolve11(workResultPath);
-  const resultName = basename3(resolvedWorkResult);
-  if (!/^work-result(?:-patch-v\d+)?\.md$/i.test(resultName)) {
-    throw new PatchEntryError("PATCH_WORK_RESULT_INVALID", `\uC815\uC2DD work-result \uD30C\uC77C\uB9CC patch \uC9C4\uC785\uC810\uC73C\uB85C \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4: ${workResultPath}`);
-  }
-  const featureDir = dirname10(resolvedWorkResult);
-  let filenames;
-  try {
-    filenames = await readdir10(featureDir);
-  } catch {
-    throw new PatchEntryError("PATCH_FEATURE_DIR_NOT_FOUND", `feature \uB514\uB809\uD130\uB9AC\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${featureDir}`);
-  }
-  try {
-    const entry = await stat3(resolvedWorkResult);
-    if (!entry.isFile()) throw new Error("not a file");
-  } catch {
-    throw new PatchEntryError("PATCH_WORK_RESULT_NOT_FOUND", `work-result \uD30C\uC77C\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${workResultPath}`);
-  }
-  if (projectPath) {
-    const featuresRoot = await realpath3(resolve11(projectPath, "sugo", "features")).catch(() => resolve11(projectPath, "sugo", "features"));
-    const canonicalFeatureDir = await realpath3(featureDir).catch(() => featureDir);
-    const rel = relative6(featuresRoot, canonicalFeatureDir);
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep3}`) || resolve11(featuresRoot, rel) !== canonicalFeatureDir) {
-      throw new PatchEntryError("PATCH_PROJECT_MISMATCH", `work-result\uAC00 \uB300\uC0C1 \uD504\uB85C\uC81D\uD2B8\uC758 sugo/features\uC5D0 \uC18D\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${workResultPath}`);
-    }
-  }
-  let parentPrdPath;
-  if (filenames.includes("prd.md")) {
-    parentPrdPath = join27(featureDir, "prd.md");
-  } else {
-    const latest = findLatestPrdPatchFilename(filenames);
-    if (!latest) {
-      throw new PatchEntryError(
-        "PATCH_PARENT_PRD_NOT_FOUND",
-        `\uBD80\uBAA8 PRD(prd.md \uB610\uB294 PRD-patch-v*.md)\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${featureDir}`
-      );
-    }
-    parentPrdPath = join27(featureDir, latest);
-  }
-  const version2 = computeNextPatchVersion(filenames);
-  return { parentPrdPath, version: version2, baseWorkResultPath: resolvedWorkResult, featureDir };
-}
-
-// src/feature.ts
-function slugify2(name2) {
-  return toNfc(name2).toLowerCase().replace(/[^a-z0-9가-힣]+/g, "-").replace(/^-+|-+$/g, "") || "feature";
-}
-function todayYyyymmdd() {
-  const d = /* @__PURE__ */ new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-}
-var planningImageExtensions = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
-async function copyPrdImages(specPath, featurePath, content) {
-  const names = new Set(Array.from(
-    content.matchAll(/!\[[^\]\r\n]*\]\(images\/([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]+)(?=[\s)])/g),
-    ([, name2]) => name2 ?? ""
-  ).filter((name2) => planningImageExtensions.has(extname2(name2).toLowerCase())));
-  if (names.size === 0) return;
-  const sourceDir = join28(await realpath4(dirname11(specPath)), "images");
-  if (await realpath4(sourceDir) !== sourceDir) throw new Error("SPEC images directory must be beside spec.md");
-  const targetDir = join28(await realpath4(featurePath), "images");
-  await mkdir15(targetDir, { recursive: true });
-  if (await realpath4(targetDir) !== targetDir) throw new Error("PRD images directory must be beside prd.md");
-  for (const name2 of names) {
-    const source = join28(sourceDir, name2);
-    if (await realpath4(source) !== source) throw new Error(`SPEC image must be a local file: ${name2}`);
-    const image = await readFile25(source);
-    const target = join28(targetDir, name2);
-    const existing = await realpath4(target).catch((error3) => {
-      if (error3.code === "ENOENT") return null;
-      throw error3;
-    });
-    if (existing) {
-      if (existing !== target || !(await readFile25(target)).equals(image)) throw new Error(`PRD image conflicts with an existing file: ${name2}`);
-      continue;
-    }
-    await atomicWriteFile(target, image);
-  }
-}
-async function writePrdFile(projectPath, featureName, content, specPath) {
-  const featurePath = join28(projectPath, "sugo", "features", todayYyyymmdd(), slugify2(featureName));
-  const prdPath = join28(featurePath, "prd.md");
-  await mkdir15(featurePath, { recursive: true });
-  if (specPath) {
-    await withFileLock(`${prdPath}.lock`, async () => {
-      await copyPrdImages(specPath, featurePath, content);
-      await atomicWriteFile(prdPath, content);
-    });
-  } else {
-    await atomicWriteFile(prdPath, content);
-  }
-  return { featurePath, prdPath };
-}
-async function writeWorkResultFile(featurePath, content) {
-  const workResultPath = join28(featurePath, "work-result.md");
-  await mkdir15(featurePath, { recursive: true });
-  await atomicWriteFile(workResultPath, content);
-  return { workResultPath };
-}
-async function writePatchPrdFile(featureDir, version2, content) {
-  const prdPath = join28(featureDir, patchPrdFilename(version2));
-  await mkdir15(featureDir, { recursive: true });
-  await atomicWriteFile(prdPath, content);
-  return { featurePath: featureDir, prdPath };
-}
-async function writePatchWorkResultFile(featureDir, version2, content) {
-  const workResultPath = join28(featureDir, patchWorkResultFilename(version2));
-  await mkdir15(featureDir, { recursive: true });
-  await atomicWriteFile(workResultPath, content);
-  return { workResultPath };
-}
-
-// src/consistency.ts
-function checkCoverageGate(coverageMap) {
-  const uncoveredAC = coverageMap.acceptanceCriteria.filter((ac) => !ac.covered);
-  if (uncoveredAC.length > 0) {
-    return fail(
-      "PRD_COVERAGE_INCOMPLETE",
-      `AC(\uC218\uB77D\uAE30\uC900) \uBBF8\uCDA9\uC871: ${uncoveredAC.map((a) => a.id).join(", ")}`
-    );
-  }
-  const unassertedFields = coverageMap.responseFields.filter((f) => !f.asserted);
-  if (unassertedFields.length > 0) {
-    return fail(
-      "PRD_COVERAGE_INCOMPLETE",
-      `\uC751\uB2F5\uD544\uB4DC \uBBF8\uAC80\uC99D: ${unassertedFields.map((f) => f.field).join(", ")}`
-    );
-  }
-  if (coverageMap.regressionChecked && !coverageMap.regressionIntact) {
-    return fail(
-      "REGRESSION_NOT_INTACT",
-      "\uD68C\uADC0 \uD655\uC778\uC744 \uC8FC\uC7A5\uD588\uC9C0\uB9CC \uACB0\uACFC\uAC00 intact:true\uAC00 \uC544\uB2D9\uB2C8\uB2E4(\uAE68\uC84C\uAC70\uB098 \uACB0\uACFC\uB97C \uBA85\uD655\uD788 \uBC1D\uD788\uC9C0 \uC54A\uC74C)."
-    );
-  }
-  if (coverageMap.integrationTestCount < 1) {
-    return fail("INTEGRATION_TEST_MISSING", "\uD1B5\uD569\uB808\uBCA8 \uD14C\uC2A4\uD2B8\uAC00 \uCD5C\uC18C 1\uAC1C \uD544\uC694\uD569\uB2C8\uB2E4.");
-  }
-  return ok();
-}
-
-// src/coverageDraft.ts
-function completionSection(prd) {
-  const lines2 = prd.split(/\r?\n/);
-  const start2 = lines2.findIndex((line) => /^##\s*완료조건\s*$/.test(line.trim()));
-  if (start2 < 0) return "";
-  const endOffset = lines2.slice(start2 + 1).findIndex((line) => /^##\s/.test(line.trim()));
-  const end = endOffset < 0 ? lines2.length : start2 + 1 + endOffset;
-  return lines2.slice(start2 + 1, end).join("\n");
-}
-function requirementIds(value) {
-  return [...new Set([...value.matchAll(/\bREQ-\d+\b/gi)].map((match) => match[0].toUpperCase()))];
-}
-function buildCoverageMapDraft(input) {
-  const section = completionSection(input.prd);
-  const lines2 = section.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const criteria = /* @__PURE__ */ new Map();
-  for (const line of lines2) {
-    const ids = requirementIds(line);
-    const description = line.replace(/^[-*]\s*/, "").replace(/\s*\(REQ-\d+\)\s*/gi, " ").trim();
-    for (const id of ids) criteria.set(id, [`\uC644\uB8CC\uC870\uAC74: ${description}`]);
-  }
-  for (const contract of input.contracts ?? []) {
-    if (contract.greenExitCode !== 0) continue;
-    for (const id of requirementIds(contract.contractId)) {
-      if (criteria.has(id)) criteria.get(id).push(`\uACC4\uC57D \uD14C\uC2A4\uD2B8: ${contract.contractId}`);
-    }
-  }
-  for (const testClass of input.testClasses ?? []) {
-    for (const id of requirementIds(testClass)) {
-      if (criteria.has(id)) criteria.get(id).push(`\uD14C\uC2A4\uD2B8 \uD074\uB798\uC2A4: ${testClass}`);
-    }
-  }
-  return {
-    acceptanceCriteria: [...criteria].map(([id, evidence]) => ({ id, evidence })),
-    responseFields: [],
-    integrationTestCount: input.testClasses?.length ?? 0,
-    regressionChecked: false,
-    regressionIntact: false
-  };
-}
-
-// src/contractEvidence.ts
-function applyContractPhase(existing, contractId, phase, exitCode, now) {
-  const base = existing ?? { contractId };
-  if (phase === "red") return { ...base, contractId, redRecordedAt: now, redExitCode: exitCode };
-  return { ...base, contractId, greenRecordedAt: now, greenExitCode: exitCode };
-}
-function isValidRedToGreenTransition(r) {
-  return r.redExitCode !== void 0 && r.redExitCode !== 0 && r.greenExitCode === 0;
-}
-function checkContractEvidenceGate(records, required2) {
-  if (!required2) return ok();
-  if (records.length === 0) {
-    return fail("CONTRACT_EVIDENCE_MISSING", "\uACC4\uC57D\uD14C\uC2A4\uD2B8 \uC2E4\uD589\uC99D\uAC70(red\u2192green)\uAC00 \uD558\uB098\uB3C4 \uAE30\uB85D\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
-  }
-  const invalid = records.filter((r) => !isValidRedToGreenTransition(r));
-  if (invalid.length > 0) {
-    return fail(
-      "CONTRACT_EVIDENCE_INCOMPLETE",
-      `red\u2192green \uC804\uC774\uAC00 \uD655\uC778\uB418\uC9C0 \uC54A\uC740 \uACC4\uC57D: ${invalid.map((r) => r.contractId).join(", ")}`
-    );
-  }
-  return ok();
-}
-function hasValidRed(r) {
-  return r.redExitCode !== void 0 && r.redExitCode !== 0;
-}
-function checkContractStartedGate(records, required2, environmentAbsentReason) {
-  if (!required2) return ok();
-  if (environmentAbsentReason && environmentAbsentReason.trim().length > 0) return ok();
-  if (!records.some(hasValidRed)) {
-    return fail(
-      "CONTRACT_NOT_STARTED",
-      "\uACC4\uC57D\uD14C\uC2A4\uD2B8\uAC00 \uD544\uC218\uC778\uB370 \uAD6C\uD604 \uC804 red \uD655\uC778(sugo_record_contract_evidence phase=red)\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
-    );
-  }
-  return ok();
-}
-function resolveContractRequired(policyValue, sessionCtx) {
-  if (policyValue !== void 0) return policyValue;
-  return sessionCtx.baselineRequired;
-}
-
-// src/dashboard/activity.ts
-function activityForPlanTransition(action, fromState, featureName, context = {}) {
-  const changed = context.changedFiles?.length ? `${context.changedFiles.length}\uAC1C \uD30C\uC77C \uBCC0\uACBD` : "\uAD6C\uD604 \uACB0\uACFC \uAE30\uB85D";
-  if (action === "prd") {
-    return {
-      agent: "MAIN",
-      eventType: "EXECUTE",
-      message: `${featureName} \uAC1C\uBC1C \uC900\uBE44 \xB7 \uAE30\uC900 \uD14C\uC2A4\uD2B8\uC640 \uACC4\uC57D \uD14C\uC2A4\uD2B8 \uD655\uC778`
-    };
-  }
-  if (action === "code_start") {
-    const agent = fromState === "REVIEW_RUNNING" ? "REVIEW" : fromState === "TEST_DONE" ? "TEST" : "MAIN";
-    return {
-      agent,
-      handoffTo: "CODE",
-      eventType: "HANDOFF",
-      message: agent === "MAIN" ? `${featureName} \uAD6C\uD604 \uC2DC\uC791 \xB7 \uBAA9\uD45C\uC640 \uC801\uC6A9 \uADDC\uCE59 \uD655\uC778` : `${featureName} \uC7AC\uAD6C\uD604 \uC2DC\uC791 \xB7 \uAC80\uD1A0 \uD53C\uB4DC\uBC31 \uBC18\uC601`
-    };
-  }
-  if (action === "test_start") {
-    return { agent: "CODE", handoffTo: "TEST", eventType: "HANDOFF", message: `${featureName} \uAD6C\uD604 \uC644\uB8CC \xB7 ${changed}` };
-  }
-  if (action === "review_start") {
-    return { agent: "TEST", handoffTo: "REVIEW", eventType: "HANDOFF", message: `${featureName} \uAC80\uC99D \uC644\uB8CC \xB7 ${context.testSummary ?? "\uD14C\uC2A4\uD2B8 \uC99D\uAC70 \uD655\uC778"}` };
-  }
-  if (action === "review_done") {
-    return { agent: "REVIEW", handoffTo: "DOCS", eventType: "HANDOFF", message: `${featureName} \uC0AC\uC6A9\uC790 \uD655\uC778 \uC644\uB8CC \xB7 ${context.reviewSummary ?? "\uAC80\uD1A0 \uACB0\uACFC \uC2B9\uC778"}` };
-  }
-  if (action === "docs_done") {
-    return { agent: "DOCS", handoffTo: "MAIN", eventType: "HANDOFF", message: `${featureName} \uBB38\uC11C\uD654 \uC644\uB8CC \xB7 ${context.workResultPath ?? "\uC791\uC5C5 \uACB0\uACFC \uAE30\uB85D \uC800\uC7A5"} \xB7 \uCEE4\uBC0B \uC900\uBE44` };
-  }
-  return null;
-}
-function activityTaskDetails(session) {
-  return { task: { id: session.data.linkedTaskId ?? session.id, sessionId: session.id, name: session.featureName, projectPath: session.projectPath } };
-}
-function reviewConfirmationActivity(featureName) {
-  return { agent: "REVIEW", eventType: "EXECUTE", stage: "user_confirmation", message: `${featureName} \uC0AC\uC6A9\uC790 \uD655\uC778 \uC694\uCCAD \xB7 Console\uC5D0\uC11C \uC2B9\uC778 \uB300\uAE30` };
-}
-var ACTIVITY_TIMEOUT_MS = 3e3;
-async function emitActivity(event) {
-  const config2 = await resolveDashboardConfig();
-  if (!config2.enabled) return;
-  await pushEvent(
-    "/api/activity/ingest",
-    "POST",
-    {
-      userId: config2.userId,
-      workspace: event.workspaceName,
-      ts: (/* @__PURE__ */ new Date()).toISOString(),
-      agent: event.agent,
-      handoffTo: event.handoffTo,
-      eventType: event.eventType,
-      level: event.level,
-      message: event.message,
-      details: event.details
-    },
-    ACTIVITY_TIMEOUT_MS
-  );
-}
-
-// src/decompose.ts
-function findManifestCycle(subtasks) {
-  const byId = new Map(subtasks.map((s) => [s.id, s]));
-  const visiting = /* @__PURE__ */ new Set();
-  const visited = /* @__PURE__ */ new Set();
-  function dfs(id, path) {
-    if (visiting.has(id)) {
-      const idx = path.indexOf(id);
-      return path.slice(idx).concat(id);
-    }
-    if (visited.has(id)) return null;
-    visiting.add(id);
-    path.push(id);
-    for (const dep of byId.get(id)?.dependsOn ?? []) {
-      if (!byId.has(dep)) continue;
-      const cycle = dfs(dep, path);
-      if (cycle) return cycle;
-    }
-    path.pop();
-    visiting.delete(id);
-    visited.add(id);
-    return null;
-  }
-  for (const s of subtasks) {
-    if (!visited.has(s.id)) {
-      const cycle = dfs(s.id, []);
-      if (cycle) return cycle;
-    }
-  }
-  return null;
-}
-function detectFileOverlaps(subtasks) {
-  const owners = /* @__PURE__ */ new Map();
-  for (const s of subtasks) {
-    for (const f of s.files) {
-      const list = owners.get(f) ?? [];
-      list.push(s.id);
-      owners.set(f, list);
-    }
-  }
-  const overlaps = [];
-  for (const [file, ids] of owners) {
-    if (ids.length > 1) overlaps.push({ file, subtaskIds: ids });
-  }
-  return overlaps;
-}
-function computeRequirementCoverage(prdRequirementIds, subtasks) {
-  const coveredSet = new Set(subtasks.flatMap((s) => s.coversRequirements));
-  const covered = prdRequirementIds.filter((id) => coveredSet.has(id));
-  const uncovered = prdRequirementIds.filter((id) => !coveredSet.has(id));
-  return { covered, uncovered };
-}
-function validateManifest(manifest, prdRequirementIds) {
-  const cycle = findManifestCycle(manifest.subtasks);
-  if (cycle) {
-    return fail("MANIFEST_HAS_CYCLE", `\uC11C\uBE0C\uD0DC\uC2A4\uD06C \uC758\uC874\uC131\uC5D0 \uC0AC\uC774\uD074\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${cycle.join(" \u2192 ")}`);
-  }
-  const overlaps = detectFileOverlaps(manifest.subtasks);
-  if (overlaps.length > 0) {
-    return fail(
-      "MANIFEST_FILE_OVERLAP",
-      `\uC5EC\uB7EC \uC11C\uBE0C\uD0DC\uC2A4\uD06C\uAC00 \uAC19\uC740 \uD30C\uC77C\uC744 \uACC4\uD68D\uD588\uC2B5\uB2C8\uB2E4: ${overlaps.map((o) => `${o.file}(${o.subtaskIds.join(",")})`).join("; ")}`
-    );
-  }
-  const coverage = computeRequirementCoverage(prdRequirementIds, manifest.subtasks);
-  if (coverage.uncovered.length > 0) {
-    return fail("MANIFEST_REQUIREMENT_UNCOVERED", `\uC5B4\uB5A4 \uC11C\uBE0C\uD0DC\uC2A4\uD06C\uB3C4 \uCEE4\uBC84\uD558\uC9C0 \uC54A\uB294 \uC694\uAD6C\uC0AC\uD56D: ${coverage.uncovered.join(", ")}`);
-  }
-  return ok();
-}
-function validateIntegration(manifest) {
-  const incomplete = manifest.subtasks.filter((s) => s.status !== "done");
-  if (incomplete.length > 0) {
-    return fail("SUBTASKS_INCOMPLETE", `\uC544\uC9C1 \uC644\uB8CC\uB418\uC9C0 \uC54A\uC740 \uC11C\uBE0C\uD0DC\uC2A4\uD06C: ${incomplete.map((s) => s.id).join(", ")}`);
-  }
-  const overlaps = detectFileOverlaps(manifest.subtasks.map((s) => ({ id: s.id, files: s.changedFiles ?? [] })));
-  if (overlaps.length > 0) {
-    return fail(
-      "MANIFEST_FILE_OVERLAP",
-      `\uC2E4\uC81C \uBCC0\uACBD\uD30C\uC77C\uC774 \uACB9\uCE69\uB2C8\uB2E4: ${overlaps.map((o) => `${o.file}(${o.subtaskIds.join(",")})`).join("; ")}`
-    );
-  }
-  return ok();
-}
-
-// src/fingerprint.ts
-import { createHash as createHash6 } from "node:crypto";
-import { stat as stat4 } from "node:fs/promises";
-import { isAbsolute as isAbsolute7, join as join29, relative as relative7 } from "node:path";
-function computeFingerprintFromEntries(entries) {
-  const parts2 = entries.map((e) => `${e.relPath}|${e.size}|${e.mtimeMs}`).sort();
-  return createHash6("sha1").update(parts2.join("\n")).digest("hex");
-}
-async function statChangedFiles(projectPath, changedFiles) {
-  const entries = [];
-  for (const f of changedFiles) {
-    const full = isAbsolute7(f) ? f : join29(projectPath, f);
-    const relPath = isAbsolute7(f) ? relative7(projectPath, f) : f;
-    try {
-      const st = await stat4(full);
-      entries.push({ relPath, size: st.size, mtimeMs: st.mtimeMs });
-    } catch {
-      entries.push({ relPath, size: -1, mtimeMs: -1 });
-    }
-  }
-  return entries;
-}
-async function computeChangedFilesFingerprint(projectPath, changedFiles) {
-  return computeFingerprintFromEntries(await statChangedFiles(projectPath, changedFiles));
-}
-function checkEvidenceReuseGate(reusedFromTestDone, storedFingerprint, currentFingerprint, testPassedState) {
-  if (!reusedFromTestDone) return ok();
-  if (!storedFingerprint) {
-    return fail("EVIDENCE_REUSE_NO_BASELINE", "test_done \uC2DC\uC810\uC5D0 \uAE30\uB85D\uB41C \uBCC0\uACBD\uD30C\uC77C \uC9C0\uBB38\uC774 \uC5C6\uC5B4 \uC99D\uAC70\uB97C \uC7AC\uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
-  }
-  if (testPassedState !== "pass") {
-    return fail("EVIDENCE_REUSE_NOT_GREEN", "test_done \uC99D\uAC70\uAC00 pass\uAC00 \uC544\uB2C8\uC5B4\uC11C \uC7AC\uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
-  }
-  if (storedFingerprint !== currentFingerprint) {
-    return fail(
-      "EVIDENCE_REUSE_FINGERPRINT_MISMATCH",
-      "\uB9AC\uBDF0 \uC911 \uBCC0\uACBD\uD30C\uC77C\uC774 \uC218\uC815\uB418\uC5B4 \uC9C0\uBB38\uC774 \uB2EC\uB77C\uC84C\uC2B5\uB2C8\uB2E4 \u2014 test_done \uC99D\uAC70\uB97C \uC7AC\uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC73C\uB2C8 \uC7AC\uC2E4\uD589\uC774 \uD544\uC694\uD569\uB2C8\uB2E4."
-    );
-  }
-  return ok();
-}
-
-// src/tools/sugoPlan.ts
-init_config();
-init_featureState();
-init_registry();
-
-// src/humanHours.ts
-var DEFAULT_RATIO = 3.5;
-function estimateHumanHours(startedAtIso, nowIso2, analyzeAttempts, autoLoopRetryCount, ratio = DEFAULT_RATIO) {
-  const startMs = new Date(startedAtIso).getTime();
-  const nowMs = new Date(nowIso2).getTime();
-  const aiExecutionMinutes = Math.max(0, (nowMs - startMs) / 6e4);
-  const base = aiExecutionMinutes / 60 * ratio;
-  const complexity = analyzeAttempts * 0.1 + autoLoopRetryCount * 0.15;
-  const estimatedHumanHours = Math.round((base + complexity) * 100) / 100;
-  return {
-    aiExecutionMinutes: Math.round(aiExecutionMinutes * 10) / 10,
-    estimatedHumanHours,
-    estimationBasis: `AI \uC2E4\uD589 ${Math.round(aiExecutionMinutes)}\uBD84 \xD7 \uBCF4\uC815\uBE44\uC728 ${ratio} + \uBCF5\uC7A1\uB3C4(analyze ${analyzeAttempts}\uD68C\xD70.1 + auto-loop \uC7AC\uC2DC\uB3C4 ${autoLoopRetryCount}\uD68C\xD70.15)`
-  };
-}
-
-// src/taskTitle.ts
-function prdHeadingTitle(prdContent) {
-  const heading = prdContent?.match(/^#\s+PRD(?:[\s-]+patch[\s-]*v\d+)?\s*(?::|[—–-])\s*(.+)$/im)?.[1]?.trim();
-  if (!heading) return null;
-  const [, patchSubject] = heading.split(/\s+[—–]\s+/, 2);
-  if (patchSubject?.trim()) return patchSubject.trim();
-  return heading.replace(/\s+\([^)]*\)\s*$/, "").trim() || null;
-}
-function taskCycleTitle(seed, fallback, prdContent) {
-  const fromPrd = prdHeadingTitle(prdContent);
-  if (fromPrd) return fromPrd;
-  const firstLine = seed?.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
-  if (!firstLine) return fallback;
-  const normalized = firstLine.replace(/^#{1,6}\s*/, "").replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, "").replace(/^(?:v?\d+\s*(?:차\s*)?patch)\s*[:·-]?\s*/i, "").replace(/\s+/g, " ").trim();
-  if (!normalized) return fallback;
-  return normalized.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? normalized;
-}
-function completedCycleTitle(input) {
-  if (input.version <= 0) return input.featureName;
-  return input.patchInfoTitle ?? taskCycleTitle(input.seed, input.featureName, input.prdContent);
-}
-
 // src/steKorean.ts
 function formatSteInspiredKorean(text) {
   let inFence = false;
@@ -30621,8 +29978,8 @@ function reviewDecisionResumeAction(blocker, response) {
 
 // src/work/roadmap.ts
 init_fsUtil();
-import { mkdir as mkdir16, readFile as readFile26 } from "node:fs/promises";
-import { dirname as dirname12, join as join30 } from "node:path";
+import { mkdir as mkdir15, readFile as readFile23 } from "node:fs/promises";
+import { dirname as dirname10, join as join26 } from "node:path";
 
 // src/work/roadmapGraph.ts
 function mergeRoadmapOwnership(localNodes, remoteOrdering) {
@@ -30731,11 +30088,33 @@ function promotePrdRequirements(taskId, prdContent) {
   return nodes;
 }
 
+// src/taskTitle.ts
+function prdHeadingTitle(prdContent) {
+  const heading = prdContent?.match(/^#\s+PRD(?:[\s-]+patch[\s-]*v\d+)?\s*(?::|[—–-])\s*(.+)$/im)?.[1]?.trim();
+  if (!heading) return null;
+  const [, patchSubject] = heading.split(/\s+[—–]\s+/, 2);
+  if (patchSubject?.trim()) return patchSubject.trim();
+  return heading.replace(/\s+\([^)]*\)\s*$/, "").trim() || null;
+}
+function taskCycleTitle(seed, fallback, prdContent) {
+  const fromPrd = prdHeadingTitle(prdContent);
+  if (fromPrd) return fromPrd;
+  const firstLine = seed?.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+  if (!firstLine) return fallback;
+  const normalized = firstLine.replace(/^#{1,6}\s*/, "").replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, "").replace(/^(?:v?\d+\s*(?:차\s*)?patch)\s*[:·-]?\s*/i, "").replace(/\s+/g, " ").trim();
+  if (!normalized) return fallback;
+  return normalized.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? normalized;
+}
+function completedCycleTitle(input) {
+  if (input.version <= 0) return input.featureName;
+  return input.patchInfoTitle ?? taskCycleTitle(input.seed, input.featureName, input.prdContent);
+}
+
 // src/work/roadmap.ts
 async function restoredPatchTitle(task) {
   if (!task.patchInfo) return task.title;
-  const patchPrdPath = task.patchInfo.prdPath ?? (task.prd_ref ? join30(dirname12(task.prd_ref), `PRD-patch-v${task.patchInfo.patchVersion}.md`) : void 0);
-  const prdContent = patchPrdPath ? await readFile26(patchPrdPath, "utf8").catch(() => void 0) : void 0;
+  const patchPrdPath = task.patchInfo.prdPath ?? (task.prd_ref ? join26(dirname10(task.prd_ref), `PRD-patch-v${task.patchInfo.patchVersion}.md`) : void 0);
+  const prdContent = patchPrdPath ? await readFile23(patchPrdPath, "utf8").catch(() => void 0) : void 0;
   return task.patchInfo.title ?? taskCycleTitle(task.patchInfo.seed, task.title, prdContent);
 }
 function withStartedPatch(node, patchVersion, title, startedAt, baseWorkResultPath, baseTitle) {
@@ -30767,7 +30146,7 @@ function withStartedPatch(node, patchVersion, title, startedAt, baseWorkResultPa
 async function readRoadmapFile(workspace) {
   let file;
   try {
-    const raw = await readFile26(roadmapFilePath(workspace), "utf-8");
+    const raw = await readFile23(roadmapFilePath(workspace), "utf-8");
     file = JSON.parse(raw);
   } catch {
     return { nodes: [], schemaVersion: 1 };
@@ -30789,7 +30168,7 @@ async function readRoadmapFile(workspace) {
   return file;
 }
 async function writeRoadmapFile(workspace, file) {
-  await mkdir16(workspaceDir(workspace), { recursive: true });
+  await mkdir15(workspaceDir(workspace), { recursive: true });
   await atomicWriteFile(roadmapFilePath(workspace), JSON.stringify(file, null, 2));
   void syncRoadmapSnapshot(workspace, file.nodes).catch(() => {
   });
@@ -30925,12 +30304,12 @@ async function backfillLegacyRoadmapWorkResults(workspace, tasks) {
     if (task.status !== "done" || !task.prd_ref) continue;
     const node = await getRoadmapNode(workspace, task.id);
     if (!node || node.workResult?.path) continue;
-    const prdExists = await readFile26(task.prd_ref, "utf8").then(() => true).catch(() => false);
+    const prdExists = await readFile23(task.prd_ref, "utf8").then(() => true).catch(() => false);
     if (!prdExists) continue;
-    const featureDir = dirname12(task.prd_ref);
-    const workResultPath = join30(featureDir, "work-result.md");
+    const featureDir = dirname10(task.prd_ref);
+    const workResultPath = join26(featureDir, "work-result.md");
     const summary = task.summary?.trim() || task.title;
-    const existing = await readFile26(workResultPath, "utf8").catch(() => null);
+    const existing = await readFile23(workResultPath, "utf8").catch(() => null);
     if (existing === null) {
       await atomicWriteFile(
         workResultPath,
@@ -31217,20 +30596,20 @@ async function pullRoadmapOrdering(workspace) {
 // src/work/task.ts
 init_fsUtil();
 import { randomBytes as randomBytes4 } from "node:crypto";
-import { mkdir as mkdir17, readFile as readFile27 } from "node:fs/promises";
+import { mkdir as mkdir16, readFile as readFile24 } from "node:fs/promises";
 function generateTaskId() {
   return `task-${Date.now()}-${randomBytes4(4).toString("hex")}`;
 }
 async function readTasksFile(workspace) {
   try {
-    const raw = await readFile27(tasksFilePath(workspace), "utf-8");
+    const raw = await readFile24(tasksFilePath(workspace), "utf-8");
     return JSON.parse(raw);
   } catch {
     return { tasks: [], last_updated: (/* @__PURE__ */ new Date()).toISOString(), schemaVersion: 1 };
   }
 }
 async function writeTasksFile(workspace, file) {
-  await mkdir17(workspaceDir(workspace), { recursive: true });
+  await mkdir16(workspaceDir(workspace), { recursive: true });
   await atomicWriteFile(tasksFilePath(workspace), JSON.stringify(file, null, 2));
 }
 async function addTask(workspace, params) {
@@ -31292,6 +30671,662 @@ async function findTaskByPrdRef(workspace, prdRefPath, projectPath) {
   const target = normalizedRef(prdRefPath);
   const project = projectPath ? normalizedRef(projectPath) : void 0;
   return file.tasks.find((task) => !!task.prd_ref && normalizedRef(task.prd_ref) === target && (!project || normalizedRef(task.project) === project)) ?? null;
+}
+
+// src/work/cancelledRun.ts
+async function reconcileCancelledRun(session) {
+  const { linkedWorkspace: workspace, linkedTaskId: taskId, patch } = session.data;
+  if (!session.cancelledAt || session.state === "DONE" || !workspace || !taskId) return false;
+  const task = await getTask(workspace, taskId);
+  const node = await getRoadmapNode(workspace, taskId);
+  if (task?.status !== "in_progress") return false;
+  if (task.patchInfo?.patchVersion !== patch?.version && !(patch && !task.patchInfo && !node?.workResult)) return false;
+  if (patch && node?.lineage?.some((entry) => entry.version === patch.version && entry.workResult)) return false;
+  const previous = patch ? node?.lineage?.filter((entry) => entry.version < patch.version && entry.workResult).at(-1) : void 0;
+  const legacyResult = patch && node?.workResult?.path === patch.baseWorkResultPath;
+  await cancelRoadmapTask(workspace, taskId, patch?.version);
+  await updateTask(workspace, taskId, { status: previous || legacyResult ? "done" : "dropped", patchInfo: null });
+  await reconcileRoadmapWithTasks(workspace, await listTasks(workspace));
+  if (previous?.requirements?.length) {
+    await replaceTaskRequirements(workspace, taskId, previous.requirements.map((requirement) => ({
+      ...requirement,
+      level: "subtask",
+      parent: taskId,
+      dependsOn: []
+    })));
+  }
+  return true;
+}
+async function reconcileLatestCancelledRuns(sessions) {
+  const latest = /* @__PURE__ */ new Map();
+  for (const session of sessions) {
+    if (!session.data.linkedWorkspace || !session.data.linkedTaskId) continue;
+    const key = JSON.stringify([session.data.linkedWorkspace, session.data.linkedTaskId]);
+    const previous = latest.get(key);
+    if (!previous || session.startedAt > previous.startedAt) latest.set(key, session);
+  }
+  for (const session of latest.values()) await reconcileCancelledRun(session);
+}
+
+// src/sourceRevision.ts
+import { createHash as createHash5 } from "node:crypto";
+import { lstat, readFile as readFile25, readlink, realpath as realpath2 } from "node:fs/promises";
+import { relative as relative5, resolve as resolve10, isAbsolute as isAbsolute6 } from "node:path";
+async function collectSourceRevision(projectPath, changedFiles, startedAt, baselineCommit) {
+  const paths = [...new Set(changedFiles.map((f) => relative5(projectPath, resolve10(projectPath, f)).replace(/\\/g, "/")))].sort();
+  if (!paths.length || paths.some((p) => !p || p.startsWith("../") || isAbsolute6(p))) return void 0;
+  const head = await runGit(["rev-parse", "HEAD"], projectPath);
+  if (!head || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return void 0;
+  const root = await realpath2(projectPath);
+  const files = [];
+  for (const path of paths) {
+    try {
+      const absolute = resolve10(root, path);
+      const stat8 = await lstat(absolute);
+      if (await realpath2(resolve10(absolute, "..")) !== resolve10(absolute, "..")) return void 0;
+      if (!stat8.isSymbolicLink() && !stat8.isFile()) return void 0;
+      const bytes = stat8.isSymbolicLink() ? await readlink(absolute, { encoding: "buffer" }) : await readFile25(absolute);
+      files.push({ path, hash: createHash5("sha256").update(bytes).digest("hex") });
+    } catch (e) {
+      if (e.code !== "ENOENT") return void 0;
+      files.push({ path, hash: "deleted" });
+    }
+  }
+  const status = await runGit(["--literal-pathspecs", "status", "--porcelain", "--", ...paths], projectPath);
+  const time3 = await runGit(["--literal-pathspecs", "log", "-1", "--format=%ct", "--", ...paths], projectPath);
+  let committed = status === "" && Number(time3) >= Math.floor(Date.parse(startedAt) / 1e3);
+  if (baselineCommit && committed) {
+    const [ancestor, changed] = await Promise.all([
+      runGit(["merge-base", "--is-ancestor", baselineCommit, head], projectPath),
+      runGit(["--literal-pathspecs", "diff", "--name-only", "--no-renames", "--relative", "-z", baselineCommit, head, "--", ...paths], projectPath)
+    ]);
+    const committedPaths = new Set(changed?.split("\0") ?? []);
+    committed = ancestor === "" && paths.every((path) => committedPaths.has(path));
+  }
+  return { projectPath, commit: committed ? head : void 0, recordedAt: (/* @__PURE__ */ new Date()).toISOString(), state: committed ? "committed" : "pending", files };
+}
+
+// src/tools/sugoPlan.ts
+import { readFile as readFile28 } from "node:fs/promises";
+
+// src/bootable.ts
+init_config();
+async function isProjectBootable(projectPath) {
+  const config2 = await loadProjectConfig(projectPath);
+  return (config2?.detectedStack.frameworks ?? []).some((f) => f.id.startsWith("framework/spring"));
+}
+
+// src/bootScan.ts
+import { readdir as readdir9, readFile as readFile26 } from "node:fs/promises";
+import { join as join27 } from "node:path";
+var EXCLUDED_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "target", "out", ".gradle", "sugo"]);
+var MAX_FILES4 = 2e3;
+var MAX_FILE_BYTES4 = 3e5;
+async function collectJavaFiles(dir, acc) {
+  if (acc.length >= MAX_FILES4) return;
+  let entries;
+  try {
+    entries = await readdir9(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (acc.length >= MAX_FILES4) return;
+    if (entry.isDirectory()) {
+      if (EXCLUDED_DIRS.has(entry.name)) continue;
+      await collectJavaFiles(join27(dir, entry.name), acc);
+    } else if (entry.isFile() && entry.name.endsWith(".java")) {
+      acc.push(join27(dir, entry.name));
+    }
+  }
+}
+async function scanForSpringBootTestAnnotation(projectPath) {
+  const files = [];
+  await collectJavaFiles(projectPath, files);
+  const testFiles = files.filter((f) => /(Test|Tests|IT)\.java$/.test(f));
+  const candidates = testFiles.length > 0 ? testFiles : files;
+  for (const file of candidates) {
+    try {
+      const content = await readFile26(file, "utf-8");
+      if (content.length > MAX_FILE_BYTES4) continue;
+      if (hasValidSpringBootTestAnnotation([content])) return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
+// src/feature.ts
+init_fsUtil();
+import { mkdir as mkdir17, readFile as readFile27, realpath as realpath4 } from "node:fs/promises";
+import { dirname as dirname12, extname as extname2, join as join29 } from "node:path";
+
+// src/patch.ts
+import { realpath as realpath3, readdir as readdir10, stat as stat3 } from "node:fs/promises";
+import { basename as basename3, dirname as dirname11, join as join28, relative as relative6, resolve as resolve11, sep as sep3 } from "node:path";
+var PatchEntryError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+};
+var PostHocEntryError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+};
+function lines(value) {
+  return value ? value.split("\n").map((line) => line.trim()).filter(Boolean) : [];
+}
+function normalizeRepoPath(path) {
+  return path.replace(/\\/g, "/").replace(/^\.\//, "");
+}
+function selectConfirmedFiles(available, requested) {
+  if (requested === void 0) return available;
+  const selected = [...new Set(requested.map(normalizeRepoPath).filter(Boolean))].sort();
+  if (selected.length === 0) {
+    throw new PostHocEntryError("POST_HOC_SCOPE_REQUIRED", "\uC5F0\uACB0\uD560 \uBCC0\uACBD \uD30C\uC77C\uC744 \uD655\uC778\uD55C \uB4A4 \uBA85\uC2DC\uD574\uC57C \uD569\uB2C8\uB2E4.");
+  }
+  const availableSet = new Set(available);
+  const invalid = selected.filter((path) => path.startsWith("../") || path.startsWith("/") || !availableSet.has(path));
+  if (invalid.length > 0) {
+    throw new PostHocEntryError("POST_HOC_SCOPE_INVALID", `\uD604\uC7AC Git \uBCC0\uACBD\uC5D0 \uC5C6\uB294 \uD30C\uC77C\uC740 \uC5F0\uACB0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${invalid.join(", ")}`);
+  }
+  return selected;
+}
+async function capturePostHocBaseline(projectPath, requestedBaseRevision, excludedPaths = [], requestedChangedFiles) {
+  const head = await runGit(["rev-parse", "HEAD"], projectPath);
+  if (!head || !/^[0-9a-f]{40,64}$/.test(head)) {
+    throw new PostHocEntryError("POST_HOC_GIT_REQUIRED", "\uC0AC\uD6C4 patch \uC5F0\uACB0\uC740 Git \uC800\uC7A5\uC18C\uC640 HEAD\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+  }
+  const excluded = excludedPaths.map((path) => relative6(projectPath, path).replace(/\\/g, "/").replace(/\/$/, ""));
+  const keep = (path) => !excluded.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+  const dirtyFiles = [.../* @__PURE__ */ new Set([
+    ...lines(await runGit(["diff", "--name-only", "HEAD"], projectPath)),
+    ...lines(await runGit(["ls-files", "--others", "--exclude-standard"], projectPath))
+  ])].filter(keep).sort();
+  if (dirtyFiles.length > 0 && !requestedBaseRevision) {
+    return { baselineRevision: head, headAtCapture: head, changedFiles: selectConfirmedFiles(dirtyFiles, requestedChangedFiles), source: "working-tree", capturedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  }
+  if (!requestedBaseRevision) {
+    throw new PostHocEntryError("POST_HOC_BASELINE_REQUIRED", "\uC774\uBBF8 \uCEE4\uBC0B\uB41C \uBCC0\uACBD\uC740 \uBCC0\uACBD \uC804 Git revision\uC744 \uC9C0\uC815\uD574\uC57C \uD569\uB2C8\uB2E4.");
+  }
+  const base = await runGit(["rev-parse", `${requestedBaseRevision}^{commit}`], projectPath);
+  if (!base || !/^[0-9a-f]{40,64}$/.test(base)) {
+    throw new PostHocEntryError("POST_HOC_BASELINE_INVALID", "\uC9C0\uC815\uD55C \uBCC0\uACBD \uC804 Git revision\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  }
+  const ancestor = await runGit(["merge-base", "--is-ancestor", base, head], projectPath);
+  if (ancestor === null) {
+    throw new PostHocEntryError("POST_HOC_BASELINE_INVALID", "\uC9C0\uC815\uD55C revision\uC774 \uD604\uC7AC HEAD\uC758 \uC870\uC0C1\uC774 \uC544\uB2D9\uB2C8\uB2E4.");
+  }
+  const committedFiles = lines(await runGit(["diff", "--name-only", `${base}..${head}`], projectPath)).filter(keep);
+  const availableFiles = [.../* @__PURE__ */ new Set([...committedFiles, ...dirtyFiles])].sort();
+  const changedFiles = selectConfirmedFiles(availableFiles, requestedChangedFiles);
+  if (changedFiles.length === 0) {
+    throw new PostHocEntryError("POST_HOC_NO_CHANGES", "\uC9C0\uC815\uD55C \uAE30\uC900\uC120 \uC774\uD6C4 \uC5F0\uACB0\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  }
+  return { baselineRevision: base, headAtCapture: head, changedFiles, source: dirtyFiles.length > 0 ? "mixed" : "committed-range", capturedAt: (/* @__PURE__ */ new Date()).toISOString() };
+}
+var PATCH_FILE_RE = /^(prd|work-result)-patch-v(\d+)\.md$/i;
+var PRD_PATCH_RE = /^prd-patch-v(\d+)\.md$/i;
+function computeNextPatchVersion(filenames) {
+  let max = 0;
+  for (const name2 of filenames) {
+    const m = name2.match(PATCH_FILE_RE);
+    if (m) max = Math.max(max, Number(m[2]));
+  }
+  return max + 1;
+}
+function findLatestPrdPatchFilename(filenames) {
+  let best = null;
+  for (const name2 of filenames) {
+    const m = name2.match(PRD_PATCH_RE);
+    if (!m) continue;
+    const version2 = Number(m[1]);
+    if (!best || version2 > best.version) best = { name: name2, version: version2 };
+  }
+  return best?.name ?? null;
+}
+function patchPrdFilename(version2) {
+  return `PRD-patch-v${version2}.md`;
+}
+function patchWorkResultFilename(version2) {
+  return `work-result-patch-v${version2}.md`;
+}
+async function resolvePatchContext(workResultPath, projectPath) {
+  const resolvedWorkResult = resolve11(workResultPath);
+  const resultName = basename3(resolvedWorkResult);
+  if (!/^work-result(?:-patch-v\d+)?\.md$/i.test(resultName)) {
+    throw new PatchEntryError("PATCH_WORK_RESULT_INVALID", `\uC815\uC2DD work-result \uD30C\uC77C\uB9CC patch \uC9C4\uC785\uC810\uC73C\uB85C \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4: ${workResultPath}`);
+  }
+  const featureDir = dirname11(resolvedWorkResult);
+  let filenames;
+  try {
+    filenames = await readdir10(featureDir);
+  } catch {
+    throw new PatchEntryError("PATCH_FEATURE_DIR_NOT_FOUND", `feature \uB514\uB809\uD130\uB9AC\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${featureDir}`);
+  }
+  try {
+    const entry = await stat3(resolvedWorkResult);
+    if (!entry.isFile()) throw new Error("not a file");
+  } catch {
+    throw new PatchEntryError("PATCH_WORK_RESULT_NOT_FOUND", `work-result \uD30C\uC77C\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${workResultPath}`);
+  }
+  if (projectPath) {
+    const featuresRoot = await realpath3(resolve11(projectPath, "sugo", "features")).catch(() => resolve11(projectPath, "sugo", "features"));
+    const canonicalFeatureDir = await realpath3(featureDir).catch(() => featureDir);
+    const rel = relative6(featuresRoot, canonicalFeatureDir);
+    if (rel === "" || rel === ".." || rel.startsWith(`..${sep3}`) || resolve11(featuresRoot, rel) !== canonicalFeatureDir) {
+      throw new PatchEntryError("PATCH_PROJECT_MISMATCH", `work-result\uAC00 \uB300\uC0C1 \uD504\uB85C\uC81D\uD2B8\uC758 sugo/features\uC5D0 \uC18D\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${workResultPath}`);
+    }
+  }
+  let parentPrdPath;
+  if (filenames.includes("prd.md")) {
+    parentPrdPath = join28(featureDir, "prd.md");
+  } else {
+    const latest = findLatestPrdPatchFilename(filenames);
+    if (!latest) {
+      throw new PatchEntryError(
+        "PATCH_PARENT_PRD_NOT_FOUND",
+        `\uBD80\uBAA8 PRD(prd.md \uB610\uB294 PRD-patch-v*.md)\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${featureDir}`
+      );
+    }
+    parentPrdPath = join28(featureDir, latest);
+  }
+  const version2 = computeNextPatchVersion(filenames);
+  return { parentPrdPath, version: version2, baseWorkResultPath: resolvedWorkResult, featureDir };
+}
+
+// src/feature.ts
+function slugify2(name2) {
+  return toNfc(name2).toLowerCase().replace(/[^a-z0-9가-힣]+/g, "-").replace(/^-+|-+$/g, "") || "feature";
+}
+function todayYyyymmdd() {
+  const d = /* @__PURE__ */ new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+}
+var planningImageExtensions = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+async function copyPrdImages(specPath, featurePath, content) {
+  const names = new Set(Array.from(
+    content.matchAll(/!\[[^\]\r\n]*\]\(images\/([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]+)(?=[\s)])/g),
+    ([, name2]) => name2 ?? ""
+  ).filter((name2) => planningImageExtensions.has(extname2(name2).toLowerCase())));
+  if (names.size === 0) return;
+  const sourceDir = join29(await realpath4(dirname12(specPath)), "images");
+  if (await realpath4(sourceDir) !== sourceDir) throw new Error("SPEC images directory must be beside spec.md");
+  const targetDir = join29(await realpath4(featurePath), "images");
+  await mkdir17(targetDir, { recursive: true });
+  if (await realpath4(targetDir) !== targetDir) throw new Error("PRD images directory must be beside prd.md");
+  for (const name2 of names) {
+    const source = join29(sourceDir, name2);
+    if (await realpath4(source) !== source) throw new Error(`SPEC image must be a local file: ${name2}`);
+    const image = await readFile27(source);
+    const target = join29(targetDir, name2);
+    const existing = await realpath4(target).catch((error3) => {
+      if (error3.code === "ENOENT") return null;
+      throw error3;
+    });
+    if (existing) {
+      if (existing !== target || !(await readFile27(target)).equals(image)) throw new Error(`PRD image conflicts with an existing file: ${name2}`);
+      continue;
+    }
+    await atomicWriteFile(target, image);
+  }
+}
+async function writePrdFile(projectPath, featureName, content, specPath) {
+  const featurePath = join29(projectPath, "sugo", "features", todayYyyymmdd(), slugify2(featureName));
+  const prdPath = join29(featurePath, "prd.md");
+  await mkdir17(featurePath, { recursive: true });
+  if (specPath) {
+    await withFileLock(`${prdPath}.lock`, async () => {
+      await copyPrdImages(specPath, featurePath, content);
+      await atomicWriteFile(prdPath, content);
+    });
+  } else {
+    await atomicWriteFile(prdPath, content);
+  }
+  return { featurePath, prdPath };
+}
+async function writeWorkResultFile(featurePath, content) {
+  const workResultPath = join29(featurePath, "work-result.md");
+  await mkdir17(featurePath, { recursive: true });
+  await atomicWriteFile(workResultPath, content);
+  return { workResultPath };
+}
+async function writePatchPrdFile(featureDir, version2, content) {
+  const prdPath = join29(featureDir, patchPrdFilename(version2));
+  await mkdir17(featureDir, { recursive: true });
+  await atomicWriteFile(prdPath, content);
+  return { featurePath: featureDir, prdPath };
+}
+async function writePatchWorkResultFile(featureDir, version2, content) {
+  const workResultPath = join29(featureDir, patchWorkResultFilename(version2));
+  await mkdir17(featureDir, { recursive: true });
+  await atomicWriteFile(workResultPath, content);
+  return { workResultPath };
+}
+
+// src/consistency.ts
+function checkCoverageGate(coverageMap) {
+  const uncoveredAC = coverageMap.acceptanceCriteria.filter((ac) => !ac.covered);
+  if (uncoveredAC.length > 0) {
+    return fail(
+      "PRD_COVERAGE_INCOMPLETE",
+      `AC(\uC218\uB77D\uAE30\uC900) \uBBF8\uCDA9\uC871: ${uncoveredAC.map((a) => a.id).join(", ")}`
+    );
+  }
+  const unassertedFields = coverageMap.responseFields.filter((f) => !f.asserted);
+  if (unassertedFields.length > 0) {
+    return fail(
+      "PRD_COVERAGE_INCOMPLETE",
+      `\uC751\uB2F5\uD544\uB4DC \uBBF8\uAC80\uC99D: ${unassertedFields.map((f) => f.field).join(", ")}`
+    );
+  }
+  if (coverageMap.regressionChecked && !coverageMap.regressionIntact) {
+    return fail(
+      "REGRESSION_NOT_INTACT",
+      "\uD68C\uADC0 \uD655\uC778\uC744 \uC8FC\uC7A5\uD588\uC9C0\uB9CC \uACB0\uACFC\uAC00 intact:true\uAC00 \uC544\uB2D9\uB2C8\uB2E4(\uAE68\uC84C\uAC70\uB098 \uACB0\uACFC\uB97C \uBA85\uD655\uD788 \uBC1D\uD788\uC9C0 \uC54A\uC74C)."
+    );
+  }
+  if (coverageMap.integrationTestCount < 1) {
+    return fail("INTEGRATION_TEST_MISSING", "\uD1B5\uD569\uB808\uBCA8 \uD14C\uC2A4\uD2B8\uAC00 \uCD5C\uC18C 1\uAC1C \uD544\uC694\uD569\uB2C8\uB2E4.");
+  }
+  return ok();
+}
+
+// src/coverageDraft.ts
+function completionSection(prd) {
+  const lines2 = prd.split(/\r?\n/);
+  const start2 = lines2.findIndex((line) => /^##\s*완료조건\s*$/.test(line.trim()));
+  if (start2 < 0) return "";
+  const endOffset = lines2.slice(start2 + 1).findIndex((line) => /^##\s/.test(line.trim()));
+  const end = endOffset < 0 ? lines2.length : start2 + 1 + endOffset;
+  return lines2.slice(start2 + 1, end).join("\n");
+}
+function requirementIds(value) {
+  return [...new Set([...value.matchAll(/\bREQ-\d+\b/gi)].map((match) => match[0].toUpperCase()))];
+}
+function buildCoverageMapDraft(input) {
+  const section = completionSection(input.prd);
+  const lines2 = section.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const criteria = /* @__PURE__ */ new Map();
+  for (const line of lines2) {
+    const ids = requirementIds(line);
+    const description = line.replace(/^[-*]\s*/, "").replace(/\s*\(REQ-\d+\)\s*/gi, " ").trim();
+    for (const id of ids) criteria.set(id, [`\uC644\uB8CC\uC870\uAC74: ${description}`]);
+  }
+  for (const contract of input.contracts ?? []) {
+    if (contract.greenExitCode !== 0) continue;
+    for (const id of requirementIds(contract.contractId)) {
+      if (criteria.has(id)) criteria.get(id).push(`\uACC4\uC57D \uD14C\uC2A4\uD2B8: ${contract.contractId}`);
+    }
+  }
+  for (const testClass of input.testClasses ?? []) {
+    for (const id of requirementIds(testClass)) {
+      if (criteria.has(id)) criteria.get(id).push(`\uD14C\uC2A4\uD2B8 \uD074\uB798\uC2A4: ${testClass}`);
+    }
+  }
+  return {
+    acceptanceCriteria: [...criteria].map(([id, evidence]) => ({ id, evidence })),
+    responseFields: [],
+    integrationTestCount: input.testClasses?.length ?? 0,
+    regressionChecked: false,
+    regressionIntact: false
+  };
+}
+
+// src/contractEvidence.ts
+function applyContractPhase(existing, contractId, phase, exitCode, now) {
+  const base = existing ?? { contractId };
+  if (phase === "red") return { ...base, contractId, redRecordedAt: now, redExitCode: exitCode };
+  return { ...base, contractId, greenRecordedAt: now, greenExitCode: exitCode };
+}
+function isValidRedToGreenTransition(r) {
+  return r.redExitCode !== void 0 && r.redExitCode !== 0 && r.greenExitCode === 0;
+}
+function checkContractEvidenceGate(records, required2) {
+  if (!required2) return ok();
+  if (records.length === 0) {
+    return fail("CONTRACT_EVIDENCE_MISSING", "\uACC4\uC57D\uD14C\uC2A4\uD2B8 \uC2E4\uD589\uC99D\uAC70(red\u2192green)\uAC00 \uD558\uB098\uB3C4 \uAE30\uB85D\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
+  }
+  const invalid = records.filter((r) => !isValidRedToGreenTransition(r));
+  if (invalid.length > 0) {
+    return fail(
+      "CONTRACT_EVIDENCE_INCOMPLETE",
+      `red\u2192green \uC804\uC774\uAC00 \uD655\uC778\uB418\uC9C0 \uC54A\uC740 \uACC4\uC57D: ${invalid.map((r) => r.contractId).join(", ")}`
+    );
+  }
+  return ok();
+}
+function hasValidRed(r) {
+  return r.redExitCode !== void 0 && r.redExitCode !== 0;
+}
+function checkContractStartedGate(records, required2, environmentAbsentReason) {
+  if (!required2) return ok();
+  if (environmentAbsentReason && environmentAbsentReason.trim().length > 0) return ok();
+  if (!records.some(hasValidRed)) {
+    return fail(
+      "CONTRACT_NOT_STARTED",
+      "\uACC4\uC57D\uD14C\uC2A4\uD2B8\uAC00 \uD544\uC218\uC778\uB370 \uAD6C\uD604 \uC804 red \uD655\uC778(sugo_record_contract_evidence phase=red)\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
+    );
+  }
+  return ok();
+}
+function resolveContractRequired(policyValue, sessionCtx) {
+  if (policyValue !== void 0) return policyValue;
+  return sessionCtx.baselineRequired;
+}
+
+// src/dashboard/activity.ts
+function activityForPlanTransition(action, fromState, featureName, context = {}) {
+  const changed = context.changedFiles?.length ? `${context.changedFiles.length}\uAC1C \uD30C\uC77C \uBCC0\uACBD` : "\uAD6C\uD604 \uACB0\uACFC \uAE30\uB85D";
+  if (action === "prd") {
+    return {
+      agent: "MAIN",
+      eventType: "EXECUTE",
+      message: `${featureName} \uAC1C\uBC1C \uC900\uBE44 \xB7 \uAE30\uC900 \uD14C\uC2A4\uD2B8\uC640 \uACC4\uC57D \uD14C\uC2A4\uD2B8 \uD655\uC778`
+    };
+  }
+  if (action === "code_start") {
+    const agent = fromState === "REVIEW_RUNNING" ? "REVIEW" : fromState === "TEST_DONE" ? "TEST" : "MAIN";
+    return {
+      agent,
+      handoffTo: "CODE",
+      eventType: "HANDOFF",
+      message: agent === "MAIN" ? `${featureName} \uAD6C\uD604 \uC2DC\uC791 \xB7 \uBAA9\uD45C\uC640 \uC801\uC6A9 \uADDC\uCE59 \uD655\uC778` : `${featureName} \uC7AC\uAD6C\uD604 \uC2DC\uC791 \xB7 \uAC80\uD1A0 \uD53C\uB4DC\uBC31 \uBC18\uC601`
+    };
+  }
+  if (action === "test_start") {
+    return { agent: "CODE", handoffTo: "TEST", eventType: "HANDOFF", message: `${featureName} \uAD6C\uD604 \uC644\uB8CC \xB7 ${changed}` };
+  }
+  if (action === "review_start") {
+    return { agent: "TEST", handoffTo: "REVIEW", eventType: "HANDOFF", message: `${featureName} \uAC80\uC99D \uC644\uB8CC \xB7 ${context.testSummary ?? "\uD14C\uC2A4\uD2B8 \uC99D\uAC70 \uD655\uC778"}` };
+  }
+  if (action === "review_done") {
+    return { agent: "REVIEW", handoffTo: "DOCS", eventType: "HANDOFF", message: `${featureName} \uC0AC\uC6A9\uC790 \uD655\uC778 \uC644\uB8CC \xB7 ${context.reviewSummary ?? "\uAC80\uD1A0 \uACB0\uACFC \uC2B9\uC778"}` };
+  }
+  if (action === "docs_done") {
+    return { agent: "DOCS", handoffTo: "MAIN", eventType: "HANDOFF", message: `${featureName} \uBB38\uC11C\uD654 \uC644\uB8CC \xB7 ${context.workResultPath ?? "\uC791\uC5C5 \uACB0\uACFC \uAE30\uB85D \uC800\uC7A5"} \xB7 \uCEE4\uBC0B \uC900\uBE44` };
+  }
+  return null;
+}
+function activityTaskDetails(session) {
+  return { task: { id: session.data.linkedTaskId ?? session.id, sessionId: session.id, name: session.featureName, projectPath: session.projectPath } };
+}
+function reviewConfirmationActivity(featureName) {
+  return { agent: "REVIEW", eventType: "EXECUTE", stage: "user_confirmation", message: `${featureName} \uC0AC\uC6A9\uC790 \uD655\uC778 \uC694\uCCAD \xB7 Console\uC5D0\uC11C \uC2B9\uC778 \uB300\uAE30` };
+}
+var ACTIVITY_TIMEOUT_MS = 3e3;
+async function emitActivity(event) {
+  const config2 = await resolveDashboardConfig();
+  if (!config2.enabled) return;
+  await pushEvent(
+    "/api/activity/ingest",
+    "POST",
+    {
+      userId: config2.userId,
+      workspace: event.workspaceName,
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      agent: event.agent,
+      handoffTo: event.handoffTo,
+      eventType: event.eventType,
+      level: event.level,
+      message: event.message,
+      details: event.details
+    },
+    ACTIVITY_TIMEOUT_MS
+  );
+}
+
+// src/decompose.ts
+function findManifestCycle(subtasks) {
+  const byId = new Map(subtasks.map((s) => [s.id, s]));
+  const visiting = /* @__PURE__ */ new Set();
+  const visited = /* @__PURE__ */ new Set();
+  function dfs(id, path) {
+    if (visiting.has(id)) {
+      const idx = path.indexOf(id);
+      return path.slice(idx).concat(id);
+    }
+    if (visited.has(id)) return null;
+    visiting.add(id);
+    path.push(id);
+    for (const dep of byId.get(id)?.dependsOn ?? []) {
+      if (!byId.has(dep)) continue;
+      const cycle = dfs(dep, path);
+      if (cycle) return cycle;
+    }
+    path.pop();
+    visiting.delete(id);
+    visited.add(id);
+    return null;
+  }
+  for (const s of subtasks) {
+    if (!visited.has(s.id)) {
+      const cycle = dfs(s.id, []);
+      if (cycle) return cycle;
+    }
+  }
+  return null;
+}
+function detectFileOverlaps(subtasks) {
+  const owners = /* @__PURE__ */ new Map();
+  for (const s of subtasks) {
+    for (const f of s.files) {
+      const list = owners.get(f) ?? [];
+      list.push(s.id);
+      owners.set(f, list);
+    }
+  }
+  const overlaps = [];
+  for (const [file, ids] of owners) {
+    if (ids.length > 1) overlaps.push({ file, subtaskIds: ids });
+  }
+  return overlaps;
+}
+function computeRequirementCoverage(prdRequirementIds, subtasks) {
+  const coveredSet = new Set(subtasks.flatMap((s) => s.coversRequirements));
+  const covered = prdRequirementIds.filter((id) => coveredSet.has(id));
+  const uncovered = prdRequirementIds.filter((id) => !coveredSet.has(id));
+  return { covered, uncovered };
+}
+function validateManifest(manifest, prdRequirementIds) {
+  const cycle = findManifestCycle(manifest.subtasks);
+  if (cycle) {
+    return fail("MANIFEST_HAS_CYCLE", `\uC11C\uBE0C\uD0DC\uC2A4\uD06C \uC758\uC874\uC131\uC5D0 \uC0AC\uC774\uD074\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${cycle.join(" \u2192 ")}`);
+  }
+  const overlaps = detectFileOverlaps(manifest.subtasks);
+  if (overlaps.length > 0) {
+    return fail(
+      "MANIFEST_FILE_OVERLAP",
+      `\uC5EC\uB7EC \uC11C\uBE0C\uD0DC\uC2A4\uD06C\uAC00 \uAC19\uC740 \uD30C\uC77C\uC744 \uACC4\uD68D\uD588\uC2B5\uB2C8\uB2E4: ${overlaps.map((o) => `${o.file}(${o.subtaskIds.join(",")})`).join("; ")}`
+    );
+  }
+  const coverage = computeRequirementCoverage(prdRequirementIds, manifest.subtasks);
+  if (coverage.uncovered.length > 0) {
+    return fail("MANIFEST_REQUIREMENT_UNCOVERED", `\uC5B4\uB5A4 \uC11C\uBE0C\uD0DC\uC2A4\uD06C\uB3C4 \uCEE4\uBC84\uD558\uC9C0 \uC54A\uB294 \uC694\uAD6C\uC0AC\uD56D: ${coverage.uncovered.join(", ")}`);
+  }
+  return ok();
+}
+function validateIntegration(manifest) {
+  const incomplete = manifest.subtasks.filter((s) => s.status !== "done");
+  if (incomplete.length > 0) {
+    return fail("SUBTASKS_INCOMPLETE", `\uC544\uC9C1 \uC644\uB8CC\uB418\uC9C0 \uC54A\uC740 \uC11C\uBE0C\uD0DC\uC2A4\uD06C: ${incomplete.map((s) => s.id).join(", ")}`);
+  }
+  const overlaps = detectFileOverlaps(manifest.subtasks.map((s) => ({ id: s.id, files: s.changedFiles ?? [] })));
+  if (overlaps.length > 0) {
+    return fail(
+      "MANIFEST_FILE_OVERLAP",
+      `\uC2E4\uC81C \uBCC0\uACBD\uD30C\uC77C\uC774 \uACB9\uCE69\uB2C8\uB2E4: ${overlaps.map((o) => `${o.file}(${o.subtaskIds.join(",")})`).join("; ")}`
+    );
+  }
+  return ok();
+}
+
+// src/fingerprint.ts
+import { createHash as createHash6 } from "node:crypto";
+import { stat as stat4 } from "node:fs/promises";
+import { isAbsolute as isAbsolute7, join as join30, relative as relative7 } from "node:path";
+function computeFingerprintFromEntries(entries) {
+  const parts2 = entries.map((e) => `${e.relPath}|${e.size}|${e.mtimeMs}`).sort();
+  return createHash6("sha1").update(parts2.join("\n")).digest("hex");
+}
+async function statChangedFiles(projectPath, changedFiles) {
+  const entries = [];
+  for (const f of changedFiles) {
+    const full = isAbsolute7(f) ? f : join30(projectPath, f);
+    const relPath = isAbsolute7(f) ? relative7(projectPath, f) : f;
+    try {
+      const st = await stat4(full);
+      entries.push({ relPath, size: st.size, mtimeMs: st.mtimeMs });
+    } catch {
+      entries.push({ relPath, size: -1, mtimeMs: -1 });
+    }
+  }
+  return entries;
+}
+async function computeChangedFilesFingerprint(projectPath, changedFiles) {
+  return computeFingerprintFromEntries(await statChangedFiles(projectPath, changedFiles));
+}
+function checkEvidenceReuseGate(reusedFromTestDone, storedFingerprint, currentFingerprint, testPassedState) {
+  if (!reusedFromTestDone) return ok();
+  if (!storedFingerprint) {
+    return fail("EVIDENCE_REUSE_NO_BASELINE", "test_done \uC2DC\uC810\uC5D0 \uAE30\uB85D\uB41C \uBCC0\uACBD\uD30C\uC77C \uC9C0\uBB38\uC774 \uC5C6\uC5B4 \uC99D\uAC70\uB97C \uC7AC\uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  }
+  if (testPassedState !== "pass") {
+    return fail("EVIDENCE_REUSE_NOT_GREEN", "test_done \uC99D\uAC70\uAC00 pass\uAC00 \uC544\uB2C8\uC5B4\uC11C \uC7AC\uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  }
+  if (storedFingerprint !== currentFingerprint) {
+    return fail(
+      "EVIDENCE_REUSE_FINGERPRINT_MISMATCH",
+      "\uB9AC\uBDF0 \uC911 \uBCC0\uACBD\uD30C\uC77C\uC774 \uC218\uC815\uB418\uC5B4 \uC9C0\uBB38\uC774 \uB2EC\uB77C\uC84C\uC2B5\uB2C8\uB2E4 \u2014 test_done \uC99D\uAC70\uB97C \uC7AC\uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC73C\uB2C8 \uC7AC\uC2E4\uD589\uC774 \uD544\uC694\uD569\uB2C8\uB2E4."
+    );
+  }
+  return ok();
+}
+
+// src/tools/sugoPlan.ts
+init_config();
+init_featureState();
+init_registry();
+
+// src/humanHours.ts
+var DEFAULT_RATIO = 3.5;
+function estimateHumanHours(startedAtIso, nowIso2, analyzeAttempts, autoLoopRetryCount, ratio = DEFAULT_RATIO) {
+  const startMs = new Date(startedAtIso).getTime();
+  const nowMs = new Date(nowIso2).getTime();
+  const aiExecutionMinutes = Math.max(0, (nowMs - startMs) / 6e4);
+  const base = aiExecutionMinutes / 60 * ratio;
+  const complexity = analyzeAttempts * 0.1 + autoLoopRetryCount * 0.15;
+  const estimatedHumanHours = Math.round((base + complexity) * 100) / 100;
+  return {
+    aiExecutionMinutes: Math.round(aiExecutionMinutes * 10) / 10,
+    estimatedHumanHours,
+    estimationBasis: `AI \uC2E4\uD589 ${Math.round(aiExecutionMinutes)}\uBD84 \xD7 \uBCF4\uC815\uBE44\uC728 ${ratio} + \uBCF5\uC7A1\uB3C4(analyze ${analyzeAttempts}\uD68C\xD70.1 + auto-loop \uC7AC\uC2DC\uB3C4 ${autoLoopRetryCount}\uD68C\xD70.15)`
+  };
 }
 
 // src/ontology/model.ts
@@ -31457,6 +31492,8 @@ var ACTION_GATES = {
   ],
   docs_done: [],
   commit: [
+    { gateId: "GIT_COMMIT_BASELINE_REQUIRED", checkedOnAction: "commit", evidenceSource: "Git worktree and recorded baseline", enforcement: "hard" },
+    { gateId: "GIT_COMMIT_SCOPE_REQUIRED", checkedOnAction: "commit", evidenceSource: "recorded or Git-discovered changed paths", enforcement: "hard" },
     { gateId: "GIT_COMMIT_REQUIRED", checkedOnAction: "commit", evidenceSource: "Git baseline ancestry, committed paths and clean worktree for captured work", enforcement: "hard" },
     { gateId: "TODO_SPEC_MISSING_AT_COMMIT", checkedOnAction: "commit", evidenceSource: "feature branch TODO-SPEC file", enforcement: "hard-with-explicit-bypass" },
     { gateId: "TODO_SPEC_SYNC_REQUIRED", checkedOnAction: "commit", evidenceSource: "TODO-SPEC start snapshot \u2194 commit content", enforcement: "hard-with-explicit-bypass" }
@@ -32545,8 +32582,16 @@ async function handleSugoPlan(rawArgs) {
     const payload2 = { ok: true, sessionId: void 0, state: void 0, nextActionHints: result3.nextActionHints ?? [] };
     return { content: [{ type: "text", text: JSON.stringify(payload2, null, 2) }] };
   }
-  const commitBaseline = action === "commit" ? session.data.chainInfo.workResultBaseline : void 0;
-  const commitPaths = action === "commit" ? await discoverWorkResultPaths(session.projectPath, [.../* @__PURE__ */ new Set([...session.data.chainInfo.changedFiles ?? [], ...session.data.chainInfo.reviewedWorkResultPaths ?? []])], commitBaseline) : [];
+  const postHoc = session.data.postHocCapture;
+  const commitBaseline = action === "commit" ? session.data.chainInfo.workResultBaseline ?? (postHoc && { commit: postHoc.baselineRevision, preexistingPaths: [] }) : void 0;
+  const isGitCommit = action === "commit" && (commitBaseline !== void 0 || await runGit(["rev-parse", "--is-inside-work-tree"], session.projectPath) === "true");
+  if (isGitCommit && !commitBaseline) {
+    return errorResult9("GIT_COMMIT_BASELINE_REQUIRED", "Git \uC791\uC5C5 \uC2DC\uC791 \uAE30\uC900\uC810\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 \uC644\uB8CC \uCC98\uB9AC\uB97C \uC911\uC9C0\uD588\uC2B5\uB2C8\uB2E4. \uAE30\uC874 \uBCC0\uACBD\uC744 \uBCF4\uC874\uD55C \uB4A4 \uAC80\uC99D\uD560 \uAE30\uC900\uC810\uC774 \uC788\uB294 \uC791\uC5C5\uC73C\uB85C \uC774\uC5B4\uAC00\uC138\uC694.");
+  }
+  const commitPaths = action === "commit" ? postHoc ? postHoc.changedFiles : await discoverWorkResultPaths(session.projectPath, [.../* @__PURE__ */ new Set([...session.data.chainInfo.changedFiles ?? [], ...session.data.chainInfo.reviewedWorkResultPaths ?? []])], commitBaseline) : [];
+  if (isGitCommit && !commitPaths.length) {
+    return errorResult9("GIT_COMMIT_SCOPE_REQUIRED", "Git\uC5D0 \uBC18\uC601\uB410\uB294\uC9C0 \uB300\uC870\uD560 \uC791\uC5C5 \uD30C\uC77C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. \uB9AC\uBDF0\uC5D0 \uD3EC\uD568\uB41C \uBCC0\uACBD \uBC94\uC704\uB97C \uD655\uC778\uD558\uC138\uC694.");
+  }
   if (action === "commit" && args2.commitCheckOnly) {
     return { content: [{ type: "text", text: JSON.stringify({
       ok: true,
@@ -32591,6 +32636,7 @@ async function handleSugoPlan(rawArgs) {
     };
   }
   if (action === "decompose" && args2.manifest) {
+    session.data.chainInfo.workResultBaseline ??= await captureWorkResultBaseline(session.projectPath);
     const manifestWithStatus = {
       subtasks: args2.manifest.subtasks.map((s) => ({ ...s, status: "pending" }))
     };
@@ -33116,7 +33162,7 @@ ${args2.prdContent}` : args2.prdContent;
   if (action === "commit" && session.data.linkedWorkspace && session.data.linkedTaskId) {
     const workspace = session.data.linkedWorkspace;
     const prRefs = await collectPrRefs(session.projectPath) ?? void 0;
-    const baseline = session.data.chainInfo.workResultBaseline;
+    const baseline = commitBaseline;
     const resultPaths = commitPaths;
     const workLog = await addWorkLog(workspace, {
       task_id: session.data.linkedTaskId,
@@ -33196,26 +33242,12 @@ ${args2.prdContent}` : args2.prdContent;
       details: activityTaskDetails(session)
     });
   }
-  if (action === "cancel" && session.state !== "DONE" && session.data.linkedWorkspace && session.data.linkedTaskId) {
-    const { linkedWorkspace: workspace, linkedTaskId: taskId, patch } = session.data;
-    const task = await getTask(workspace, taskId);
-    const node = await getRoadmapNode(workspace, taskId);
-    if (task?.status === "in_progress" && (task.patchInfo?.patchVersion === patch?.version || patch && !task.patchInfo && !node?.workResult)) {
-      const previous = patch ? node?.lineage?.filter((entry) => entry.version < patch.version && entry.workResult).at(-1) : void 0;
-      await cancelRoadmapTask(workspace, taskId, patch?.version);
-      await updateTask(workspace, taskId, { status: previous ? "done" : "dropped", patchInfo: null });
-      await reconcileRoadmapWithTasks(workspace, await listTasks(workspace));
-      if (previous?.requirements?.length) {
-        await replaceTaskRequirements(workspace, taskId, previous.requirements.map((requirement) => ({
-          ...requirement,
-          level: "subtask",
-          parent: taskId,
-          dependsOn: []
-        })));
-      }
-      await syncRoadmapSnapshot(workspace, await listRoadmapNodes(workspace));
-    }
+  if (action === "cancel" && session.state !== "DONE") {
     delete session.data.humanDecisionGate;
+    await saveSession(session);
+    if (await reconcileCancelledRun(session) && session.data.linkedWorkspace) {
+      await syncRoadmapSnapshot(session.data.linkedWorkspace, await listRoadmapNodes(session.data.linkedWorkspace));
+    }
   }
   const previousState = existing?.state ?? "INIT";
   if (action !== "status" && session.state !== previousState) {
@@ -33316,8 +33348,14 @@ function errorResult9(errorCode, message, details = {}) {
 }
 
 // src/tools/sugoRecordContractEvidence.ts
-import { access as access5 } from "node:fs/promises";
-import { join as join31 } from "node:path";
+import { access as access6 } from "node:fs/promises";
+import { join as join32 } from "node:path";
+
+// src/contractRedRun.ts
+import { execFile as execFile4 } from "node:child_process";
+import { access as access5, stat as stat5 } from "node:fs/promises";
+import { join as join31, resolve as resolve13 } from "node:path";
+import { promisify as promisify4 } from "node:util";
 
 // src/contractRedReport.ts
 import { open as open2, realpath as realpath5 } from "node:fs/promises";
@@ -33353,8 +33391,8 @@ async function readContractAssertionFailure(projectPath, reportPath, testId, sin
     if (isAbsolute8(path) || path === ".." || path.startsWith(`..${sep4}`) || !path.endsWith(".xml")) return false;
     const handle2 = await open2(file, "r");
     try {
-      const stat7 = await handle2.stat();
-      if (!stat7.isFile() || stat7.size > MAX_REPORT_BYTES || stat7.mtimeMs < Date.parse(since)) return false;
+      const stat8 = await handle2.stat();
+      if (!stat8.isFile() || stat8.size > MAX_REPORT_BYTES || stat8.mtimeMs < Date.parse(since)) return false;
       const buffer = Buffer.alloc(MAX_REPORT_BYTES + 1);
       const { bytesRead } = await handle2.read(buffer);
       return bytesRead <= MAX_REPORT_BYTES && hasContractAssertionFailure(buffer.toString("utf8", 0, bytesRead), testId);
@@ -33366,15 +33404,44 @@ async function readContractAssertionFailure(projectPath, reportPath, testId, sin
   }
 }
 
+// src/contractRedRun.ts
+var execute = promisify4(execFile4);
+async function executeContractRed(projectPath, runner, reportPath, testId) {
+  const [testClass, testName, extra] = testId.split("#");
+  if (extra !== void 0 || !/^[\w.$]+$/.test(testClass) || !testName || !/^[\w$]+$/.test(testName)) return null;
+  const gradle = runner === "gradle";
+  const wrapper = gradle ? "gradle/wrapper/gradle-wrapper.jar" : ".mvn/wrapper/maven-wrapper.jar";
+  const wrapperExists = await access5(join31(projectPath, wrapper)).then(() => true, () => false);
+  const executable = wrapperExists ? "java" : gradle ? "gradle" : "mvn";
+  const launcher = wrapperExists ? gradle ? ["-classpath", wrapper, "org.gradle.wrapper.GradleWrapperMain"] : ["-Dmaven.multiModuleProjectDirectory=" + projectPath, "-classpath", wrapper, "org.apache.maven.wrapper.MavenWrapperMain"] : [];
+  const selection = gradle ? ["test", "--tests", `${testClass}.${testName}`, "--rerun-tasks"] : ["test", `-Dtest=${testClass}#${testName}`];
+  const report = resolve13(projectPath, reportPath);
+  const oldReport = await stat5(report).catch(() => null);
+  const startedAt = (/* @__PURE__ */ new Date()).toISOString();
+  let exitCode;
+  try {
+    await execute(executable, [...launcher, ...selection], { cwd: projectPath, timeout: 12e4, maxBuffer: 4 * 1024 * 1024 });
+    return null;
+  } catch (error3) {
+    const failure = error3;
+    if (failure.killed || typeof failure.code !== "number" || failure.code === 0) return null;
+    exitCode = failure.code;
+  }
+  const newReport = await stat5(report).catch(() => null);
+  if (!newReport || newReport.mtimeMs === oldReport?.mtimeMs) return null;
+  return await readContractAssertionFailure(projectPath, reportPath, testId, startedAt) ? { exitCode } : null;
+}
+
 // src/tools/sugoRecordContractEvidence.ts
 var sugoRecordContractEvidenceInputSchema = {
   sessionId: external_exports.string().describe("sugo_plan(start)\uC73C\uB85C \uBC1C\uAE09\uB41C \uC138\uC158 id"),
   contractId: external_exports.string().describe("\uACC4\uC57D(\uC694\uAD6C\uC0AC\uD56D \uB2E8\uC704) \uC2DD\uBCC4\uC790 \u2014 \uAC19\uC740 id\uB85C red/green\uC744 \uAC01\uAC01 \uAE30\uB85D"),
   phase: external_exports.enum(["red", "green"]).describe("red=\uAD6C\uD604 \uC804 \uC2E4\uD328 \uD655\uC778, green=\uAD6C\uD604 \uD6C4 \uD1B5\uACFC \uD655\uC778"),
-  command: external_exports.string().describe("\uC2E4\uD589\uD55C \uBA85\uB839"),
+  command: external_exports.string().optional().describe("\uC9C1\uC811 \uC2E4\uD589\uD558\uC9C0 \uC54A\uB294 \uC99D\uAC70\uC758 \uC2E4\uD589 \uBA85\uB839"),
   reportPath: external_exports.string().optional().describe("red \uC99D\uAC70\uC758 \uD504\uB85C\uC81D\uD2B8 \uB0B4 JUnit XML \uB9AC\uD3EC\uD2B8 \uACBD\uB85C"),
   testId: external_exports.string().optional().describe("\uB9AC\uD3EC\uD2B8\uC5D0\uC11C \uAC80\uC99D\uD560 \uC815\uD655\uD55C classname#name"),
-  exitCode: external_exports.number().describe("\uD504\uB85C\uC138\uC2A4 \uC885\uB8CC\uCF54\uB4DC")
+  runner: external_exports.enum(["gradle", "maven"]).optional().describe("JVM red: Sugo\uAC00 \uC9C0\uC815 \uD14C\uC2A4\uD2B8\uB97C \uC9C1\uC811 \uC2E4\uD589\uD560 \uBE4C\uB4DC \uB3C4\uAD6C"),
+  exitCode: external_exports.number().optional().describe("\uC9C1\uC811 \uC2E4\uD589\uD558\uC9C0 \uC54A\uB294 \uC99D\uAC70\uC758 \uD504\uB85C\uC138\uC2A4 \uC885\uB8CC\uCF54\uB4DC")
 };
 var SugoRecordContractEvidenceArgs = external_exports.object(sugoRecordContractEvidenceInputSchema);
 async function handleSugoRecordContractEvidence(rawArgs) {
@@ -33383,11 +33450,19 @@ async function handleSugoRecordContractEvidence(rawArgs) {
     return errorResult10("SESSION_NOT_FOUND", `\uC138\uC158\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: ${args2.sessionId}`);
   }
   const session = await loadSession(args2.sessionId);
+  let exitCode = args2.exitCode;
   if (args2.phase === "red") {
     const jvmProject = (await Promise.all(["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "pom.xml"].map(
-      (file) => access5(join31(session.projectPath, file)).then(() => true, () => false)
+      (file) => access6(join32(session.projectPath, file)).then(() => true, () => false)
     ))).some(Boolean);
-    if (jvmProject || args2.reportPath || args2.testId) {
+    if (args2.runner || jvmProject && session.data.chainInfo.contractStartedAt) {
+      if (session.state !== "CONTRACT_RUNNING" || session.cancelledAt) {
+        return errorResult10("CONTRACT_RED_STAGE_REQUIRED", "\uACC4\uC57D \uD14C\uC2A4\uD2B8 red \uC2E4\uD589\uC740 \uCDE8\uC18C\uB418\uC9C0 \uC54A\uC740 \uAD6C\uD604 \uC804 \uACC4\uC57D \uD14C\uC2A4\uD2B8 \uB2E8\uACC4\uC5D0\uC11C\uB9CC \uAC00\uB2A5\uD569\uB2C8\uB2E4.");
+      }
+      const result3 = args2.runner && args2.reportPath && args2.testId ? await executeContractRed(session.projectPath, args2.runner, args2.reportPath, args2.testId) : null;
+      if (!result3) return errorResult10("CONTRACT_ASSERTION_FAILURE_REQUIRED", "runner(gradle \uB610\uB294 maven), reportPath\uC640 classname#name \uD615\uC2DD\uC758 testId\uB97C \uC804\uB2EC\uD558\uC138\uC694. Sugo\uAC00 \uD14C\uC2A4\uD2B8\uB97C \uC2E4\uD589\uD558\uACE0 \uC774\uBC88 \uC2E4\uD589\uC5D0\uC11C \uC0C8\uB85C \uC791\uC131\uB41C JUnit \uB9AC\uD3EC\uD2B8\uC758 assertion \uC2E4\uD328\uB9CC red\uB85C \uAE30\uB85D\uD569\uB2C8\uB2E4.");
+      exitCode = result3.exitCode;
+    } else if (jvmProject || args2.reportPath || args2.testId) {
       if (args2.exitCode === 0 || !args2.reportPath || !args2.testId || !await readContractAssertionFailure(
         session.projectPath,
         args2.reportPath,
@@ -33398,9 +33473,10 @@ async function handleSugoRecordContractEvidence(rawArgs) {
       }
     }
   }
+  if (exitCode === void 0) return errorResult10("CONTRACT_EXIT_CODE_REQUIRED", "\uC2E4\uD589 \uC885\uB8CC\uCF54\uB4DC\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
   const existingRecords = session.data.chainInfo.contractTests ?? [];
   const existingRecord = existingRecords.find((r) => r.contractId === args2.contractId);
-  const updatedRecord = applyContractPhase(existingRecord, args2.contractId, args2.phase, args2.exitCode, (/* @__PURE__ */ new Date()).toISOString());
+  const updatedRecord = applyContractPhase(existingRecord, args2.contractId, args2.phase, exitCode, (/* @__PURE__ */ new Date()).toISOString());
   const contractTests = [...existingRecords.filter((r) => r.contractId !== args2.contractId), updatedRecord];
   await saveSession({
     ...session,
@@ -33502,13 +33578,13 @@ function errorResult11(errorCode, message) {
 }
 
 // src/tools/sugoReset.ts
-import { resolve as resolve13 } from "node:path";
+import { resolve as resolve14 } from "node:path";
 
 // src/harness/reset.ts
 init_fsUtil();
 init_config();
 import { mkdir as mkdir18, readFile as readFile29, rm as rm5 } from "node:fs/promises";
-import { join as join32 } from "node:path";
+import { join as join33 } from "node:path";
 var ResetProjectError = class extends Error {
   constructor(code, message) {
     super(message);
@@ -33530,17 +33606,17 @@ async function resetProjectHarness(projectPath) {
     throw new ResetProjectError("PROJECT_NOT_REGISTERED", `\uB4F1\uB85D\uB41C \uD504\uB85C\uC81D\uD2B8\uAC00 \uC544\uB2D9\uB2C8\uB2E4(sugo/config.json \uC5C6\uC74C): ${projectPath}`);
   }
   const sugoDir = projectSugoDir(projectPath);
-  const claudeMdPath = join32(sugoDir, "CLAUDE.md");
+  const claudeMdPath = join33(sugoDir, "CLAUDE.md");
   let backedUpTo;
   try {
     const current = await readFile29(claudeMdPath, "utf-8");
-    const backupDir = join32(sugoDir, "backup");
+    const backupDir = join33(sugoDir, "backup");
     await mkdir18(backupDir, { recursive: true });
-    backedUpTo = join32(backupDir, `CLAUDE.md.${backupTimestamp()}.bak`);
+    backedUpTo = join33(backupDir, `CLAUDE.md.${backupTimestamp()}.bak`);
     await atomicWriteFile(backedUpTo, current);
   } catch {
   }
-  await rm5(join32(sugoDir, "harness"), { recursive: true, force: true });
+  await rm5(join33(sugoDir, "harness"), { recursive: true, force: true });
   await atomicWriteFile(claudeMdPath, RESET_CLAUDE_MD);
   await saveProjectConfig({ ...config2, appliedHarnesses: [], lastUpdated: (/* @__PURE__ */ new Date()).toISOString() });
   return { backedUpTo };
@@ -33553,7 +33629,7 @@ var sugoResetInputSchema = {
 var SugoResetArgs = external_exports.object(sugoResetInputSchema);
 async function handleSugoReset(rawArgs) {
   const args2 = SugoResetArgs.parse(rawArgs);
-  const projectPath = resolve13(args2.projectPath);
+  const projectPath = resolve14(args2.projectPath);
   try {
     const { backedUpTo } = await resetProjectHarness(projectPath);
     return { content: [{ type: "text", text: JSON.stringify({ ok: true, projectPath, backedUpTo }, null, 2) }] };
@@ -33574,7 +33650,7 @@ var ROADMAP_LEVELS = ["spec", "workstream", "task", "subtask", "step"];
 var ROADMAP_NODE_STATUSES = ["pending", "in_progress", "done", "blocked", "dropped"];
 
 // src/lifecycle/consoleOnDemand.ts
-import { dirname as dirname15, join as join37 } from "node:path";
+import { dirname as dirname15, join as join38 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/dashboard/syncAll.ts
@@ -33583,7 +33659,7 @@ import { readFile as readFile31 } from "node:fs/promises";
 // src/work/spec.ts
 init_fsUtil();
 import { mkdir as mkdir19, readdir as readdir11, readFile as readFile30 } from "node:fs/promises";
-import { join as join33 } from "node:path";
+import { join as join34 } from "node:path";
 async function addSpec(workspace, params) {
   const spec = {
     name: params.name,
@@ -33598,7 +33674,7 @@ async function addSpec(workspace, params) {
     { name: spec.name, type: spec.type, tags: spec.tags, created_at: spec.created_at },
     spec.content
   );
-  await atomicWriteFile(join33(dir, `${slugify(params.name)}.md`), fileContent);
+  await atomicWriteFile(join34(dir, `${slugify(params.name)}.md`), fileContent);
   void syncSpec(workspace, spec);
   return spec;
 }
@@ -33624,7 +33700,7 @@ async function listSpecs(workspace) {
   for (const name2 of entries) {
     if (!name2.endsWith(".md")) continue;
     try {
-      const raw = await readFile30(join33(dir, name2), "utf-8");
+      const raw = await readFile30(join34(dir, name2), "utf-8");
       specs.push(parseSpecFile(raw));
     } catch {
       continue;
@@ -33634,7 +33710,7 @@ async function listSpecs(workspace) {
 }
 async function getSpec(workspace, name2) {
   try {
-    const raw = await readFile30(join33(specsDir(workspace), `${slugify(name2)}.md`), "utf-8");
+    const raw = await readFile30(join34(specsDir(workspace), `${slugify(name2)}.md`), "utf-8");
     return parseSpecFile(raw);
   } catch {
     return null;
@@ -33651,6 +33727,7 @@ async function syncAllWorkspaceData() {
     historyCount: 0,
     specCount: 0
   };
+  await reconcileLatestCancelledRuns(await loadAllSessions());
   const workspaces = await listWorkspaces();
   result3.workspaceCount = workspaces.length;
   for (const workspace of workspaces) {
@@ -33697,20 +33774,20 @@ init_homeDir();
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { closeSync, existsSync as existsSync6, openSync } from "node:fs";
-import { mkdir as mkdir22, readFile as readFile32, rm as rm7, stat as stat5 } from "node:fs/promises";
-import { join as join36 } from "node:path";
+import { mkdir as mkdir22, readFile as readFile32, rm as rm7, stat as stat6 } from "node:fs/promises";
+import { join as join37 } from "node:path";
 
 // src/lifecycle/consoleRuntime.ts
 init_homeDir();
 init_fsUtil();
 import { existsSync as existsSync5, readFileSync as readFileSync3, readdirSync } from "node:fs";
 import { cp, mkdir as mkdir21, rename as rename2, rm as rm6 } from "node:fs/promises";
-import { basename as basename4, dirname as dirname14, join as join35 } from "node:path";
+import { basename as basename4, dirname as dirname14, join as join36 } from "node:path";
 
 // src/lifecycle/consoleRuntimeArchive.ts
 import { createHash as createHash7 } from "node:crypto";
 import { mkdir as mkdir20, writeFile as writeFile3 } from "node:fs/promises";
-import { dirname as dirname13, join as join34, normalize as normalize2, sep as sep5 } from "node:path";
+import { dirname as dirname13, join as join35, normalize as normalize2, sep as sep5 } from "node:path";
 import { gunzipSync } from "node:zlib";
 function verifySha256(bytes, expected) {
   return /^[a-f0-9]{64}$/i.test(expected) && createHash7("sha256").update(bytes).digest("hex") === expected.toLowerCase();
@@ -33721,7 +33798,7 @@ function tarString(block, start2, length) {
 }
 function safeTarget(root, name2) {
   const clean = normalize2(name2.replaceAll("\\", "/")).replace(/^([/\\])+/, "");
-  const target = join34(root, clean);
+  const target = join35(root, clean);
   if (target !== root && !target.startsWith(`${root}${sep5}`)) throw new Error(`unsafe runtime archive path: ${name2}`);
   return target;
 }
@@ -33757,11 +33834,11 @@ var DEFAULT_CONSOLE_RUNTIME_MANIFEST_URL = "https://github.com/kim-svadoz/sugo/r
 var AUTO_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1e3;
 var MAX_RUNTIME_ARCHIVE_BYTES = 100 * 1024 * 1024;
 function consoleRuntimeStoreRoot(home = sugoHomeDir()) {
-  return join35(home, ".sugo", "runtime", "console");
+  return join36(home, ".sugo", "runtime", "console");
 }
 function runtimeDescriptor(runtimeRoot, source) {
-  const entryPath = join35(runtimeRoot, "server.mjs");
-  const manifestPath = join35(runtimeRoot, "runtime.json");
+  const entryPath = join36(runtimeRoot, "server.mjs");
+  const manifestPath = join36(runtimeRoot, "runtime.json");
   if (!existsSync5(entryPath) || !existsSync5(manifestPath)) return null;
   try {
     const manifest = JSON.parse(readFileSync3(manifestPath, "utf8"));
@@ -33779,7 +33856,7 @@ function runtimeDescriptor(runtimeRoot, source) {
 }
 function readActive(storeRoot) {
   try {
-    const value = JSON.parse(readFileSync3(join35(storeRoot, "active.json"), "utf8"));
+    const value = JSON.parse(readFileSync3(join36(storeRoot, "active.json"), "utf8"));
     return typeof value.version === "string" && value.version.length > 0 ? value : null;
   } catch {
     return null;
@@ -33787,7 +33864,7 @@ function readActive(storeRoot) {
 }
 function recentlyChecked(storeRoot, now = Date.now()) {
   try {
-    const value = JSON.parse(readFileSync3(join35(storeRoot, "update-check.json"), "utf8"));
+    const value = JSON.parse(readFileSync3(join36(storeRoot, "update-check.json"), "utf8"));
     return typeof value.checkedAt === "number" && now - value.checkedAt >= 0 && now - value.checkedAt < AUTO_UPDATE_INTERVAL_MS;
   } catch {
     return false;
@@ -33810,14 +33887,14 @@ function resolveConsoleRuntime(pluginRoot, home = sugoHomeDir()) {
   const storeRoot = consoleRuntimeStoreRoot(home);
   const active = readActive(storeRoot);
   if (active) {
-    const external = runtimeDescriptor(join35(storeRoot, active.version), "external");
+    const external = runtimeDescriptor(join36(storeRoot, active.version), "external");
     if (external) return external;
   }
-  return runtimeDescriptor(join35(pluginRoot, "dashboard-runtime"), "embedded");
+  return runtimeDescriptor(join36(pluginRoot, "dashboard-runtime"), "embedded");
 }
 async function writeActive(storeRoot, active) {
   await mkdir21(storeRoot, { recursive: true });
-  await atomicWriteFile(join35(storeRoot, "active.json"), `${JSON.stringify(active)}
+  await atomicWriteFile(join36(storeRoot, "active.json"), `${JSON.stringify(active)}
 `);
 }
 function validRelease(value) {
@@ -33845,8 +33922,8 @@ async function fetchConsoleRuntimeRelease(manifestUrl = process.env.SUGO_CONSOLE
 async function downloadConsoleRuntime(release, home = sugoHomeDir()) {
   if (!validRelease(release)) return null;
   const storeRoot = consoleRuntimeStoreRoot(home);
-  return withFileLock(join35(storeRoot, ".runtime.lock"), async () => {
-    const target = join35(storeRoot, release.consoleVersion);
+  return withFileLock(join36(storeRoot, ".runtime.lock"), async () => {
+    const target = join36(storeRoot, release.consoleVersion);
     const existing = runtimeDescriptor(target, "external");
     if (existing) {
       await writeActive(storeRoot, { version: existing.consoleVersion, pinned: false });
@@ -33863,7 +33940,7 @@ async function downloadConsoleRuntime(release, home = sugoHomeDir()) {
       return null;
     }
     if (archive.byteLength > MAX_RUNTIME_ARCHIVE_BYTES || !verifySha256(archive, release.sha256)) return null;
-    const temporary = join35(storeRoot, `.download-${release.consoleVersion}-${process.pid}-${Date.now()}`);
+    const temporary = join36(storeRoot, `.download-${release.consoleVersion}-${process.pid}-${Date.now()}`);
     await mkdir21(storeRoot, { recursive: true });
     try {
       await extractConsoleRuntimeArchive(archive, temporary);
@@ -33884,14 +33961,14 @@ async function installConsoleRuntime(runtimeRoot, home = sugoHomeDir(), pinned =
   const source = runtimeDescriptor(runtimeRoot, "external");
   if (!source) return null;
   const storeRoot = consoleRuntimeStoreRoot(home);
-  return withFileLock(join35(storeRoot, ".runtime.lock"), async () => {
-    const target = join35(storeRoot, source.consoleVersion);
+  return withFileLock(join36(storeRoot, ".runtime.lock"), async () => {
+    const target = join36(storeRoot, source.consoleVersion);
     if (existsSync5(target) && !runtimeDescriptor(target, "external")) {
       await rm6(target, { recursive: true, force: true });
     }
     if (!existsSync5(target)) {
       await mkdir21(dirname14(target), { recursive: true });
-      const temporary = join35(storeRoot, `.install-${basename4(target)}-${process.pid}-${Date.now()}`);
+      const temporary = join36(storeRoot, `.install-${basename4(target)}-${process.pid}-${Date.now()}`);
       await cp(runtimeRoot, temporary, { recursive: true, errorOnExist: true });
       try {
         await rename2(temporary, target);
@@ -33909,23 +33986,23 @@ async function installConsoleRuntime(runtimeRoot, home = sugoHomeDir(), pinned =
 async function prepareConsoleRuntime(pluginRoot, home = sugoHomeDir()) {
   const storeRoot = consoleRuntimeStoreRoot(home);
   const active = readActive(storeRoot);
-  const selected = active ? runtimeDescriptor(join35(storeRoot, active.version), "external") : null;
+  const selected = active ? runtimeDescriptor(join36(storeRoot, active.version), "external") : null;
   if (selected && active?.pinned) return selected;
-  const embedded = runtimeDescriptor(join35(pluginRoot, "dashboard-runtime"), "embedded");
+  const embedded = runtimeDescriptor(join36(pluginRoot, "dashboard-runtime"), "embedded");
   if (embedded && (!selected || compareConsoleVersions(embedded.consoleVersion, selected.consoleVersion) > 0)) {
     const installed = await installConsoleRuntime(embedded.runtimeRoot, home);
-    if (installed) await atomicWriteFile(join35(storeRoot, "update-check.json"), `${JSON.stringify({ checkedAt: Date.now() })}
+    if (installed) await atomicWriteFile(join36(storeRoot, "update-check.json"), `${JSON.stringify({ checkedAt: Date.now() })}
 `);
     return installed;
   }
   if (selected && recentlyChecked(storeRoot)) return selected;
   const release = await fetchConsoleRuntimeRelease();
-  if (selected) await atomicWriteFile(join35(storeRoot, "update-check.json"), `${JSON.stringify({ checkedAt: Date.now() })}
+  if (selected) await atomicWriteFile(join36(storeRoot, "update-check.json"), `${JSON.stringify({ checkedAt: Date.now() })}
 `);
   if (release && (!selected || compareConsoleVersions(release.consoleVersion, selected.consoleVersion) > 0)) {
     const downloaded = await downloadConsoleRuntime(release, home);
     if (downloaded) {
-      await atomicWriteFile(join35(storeRoot, "update-check.json"), `${JSON.stringify({ checkedAt: Date.now() })}
+      await atomicWriteFile(join36(storeRoot, "update-check.json"), `${JSON.stringify({ checkedAt: Date.now() })}
 `);
       return downloaded;
     }
@@ -33935,11 +34012,11 @@ async function prepareConsoleRuntime(pluginRoot, home = sugoHomeDir()) {
 function listInstalledConsoleRuntimes(home = sugoHomeDir()) {
   const storeRoot = consoleRuntimeStoreRoot(home);
   if (!existsSync5(storeRoot)) return [];
-  return readdirSync(storeRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => runtimeDescriptor(join35(storeRoot, entry.name), "external")).filter((entry) => entry !== null).sort((left, right) => compareConsoleVersions(right.consoleVersion, left.consoleVersion));
+  return readdirSync(storeRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => runtimeDescriptor(join36(storeRoot, entry.name), "external")).filter((entry) => entry !== null).sort((left, right) => compareConsoleVersions(right.consoleVersion, left.consoleVersion));
 }
 async function rollbackConsoleRuntime(home = sugoHomeDir()) {
   const storeRoot = consoleRuntimeStoreRoot(home);
-  return withFileLock(join35(storeRoot, ".runtime.lock"), async () => {
+  return withFileLock(join36(storeRoot, ".runtime.lock"), async () => {
     const active = readActive(storeRoot);
     const installed = listInstalledConsoleRuntimes(home);
     const target = active ? installed.find((runtime) => compareConsoleVersions(runtime.consoleVersion, active.version) < 0) : installed[1];
@@ -33954,13 +34031,13 @@ async function updateConsoleRuntime(pluginRoot, home = sugoHomeDir()) {
     const downloaded = await downloadConsoleRuntime(release, home);
     if (downloaded) return downloaded;
   }
-  const embedded = runtimeDescriptor(join35(pluginRoot, "dashboard-runtime"), "embedded");
+  const embedded = runtimeDescriptor(join36(pluginRoot, "dashboard-runtime"), "embedded");
   const installed = listInstalledConsoleRuntimes(home);
   const latest = [embedded, ...installed].filter((runtime) => runtime !== null).sort((left, right) => compareConsoleVersions(right.consoleVersion, left.consoleVersion))[0];
   if (!latest) return null;
   if (latest.source === "embedded") return installConsoleRuntime(latest.runtimeRoot, home);
   const storeRoot = consoleRuntimeStoreRoot(home);
-  return withFileLock(join35(storeRoot, ".runtime.lock"), async () => {
+  return withFileLock(join36(storeRoot, ".runtime.lock"), async () => {
     await writeActive(storeRoot, { version: latest.consoleVersion, pinned: false });
     return latest;
   });
@@ -33983,15 +34060,15 @@ var STOP_WAIT_MS = 5e3;
 var POLL_MS = 150;
 var LOCK_STALE_MS = 3e4;
 function dashboardPaths(home = sugoHomeDir()) {
-  const sugoDir = join36(home, ".claude", "sugo");
-  const dataDir = join36(sugoDir, "dashboard");
+  const sugoDir = join37(home, ".claude", "sugo");
+  const dataDir = join37(sugoDir, "dashboard");
   return {
     sugoDir,
     dataDir,
-    stateFile: join36(dataDir, "server.json"),
-    logFile: join36(dataDir, "dashboard.log"),
-    lockDir: join36(dataDir, "start.lock"),
-    settingsFile: join36(sugoDir, "settings.json")
+    stateFile: join37(dataDir, "server.json"),
+    logFile: join37(dataDir, "dashboard.log"),
+    lockDir: join37(dataDir, "start.lock"),
+    settingsFile: join37(sugoDir, "settings.json")
   };
 }
 function isSupportedNode(version2 = process.versions.node) {
@@ -34009,10 +34086,10 @@ function isConsoleHealth(health) {
   return health?.service === CONSOLE_SERVICE;
 }
 function isPortFree(port) {
-  return new Promise((resolve18) => {
+  return new Promise((resolve19) => {
     const probe = createServer();
-    probe.once("error", () => resolve18(false));
-    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve18(true)));
+    probe.once("error", () => resolve19(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve19(true)));
   });
 }
 async function pickDashboardPort(preferred, strict) {
@@ -34040,7 +34117,7 @@ function isAlive(pid) {
     return false;
   }
 }
-var sleep = (ms) => new Promise((resolve18) => setTimeout(resolve18, ms));
+var sleep = (ms) => new Promise((resolve19) => setTimeout(resolve19, ms));
 async function waitUntil(done, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -34095,7 +34172,7 @@ async function acquireLock(paths) {
       await mkdir22(paths.lockDir);
       return true;
     } catch {
-      const age = await stat5(paths.lockDir).then((s) => Date.now() - s.mtimeMs, () => 0);
+      const age = await stat6(paths.lockDir).then((s) => Date.now() - s.mtimeMs, () => 0);
       if (age < LOCK_STALE_MS) return false;
       await rm7(paths.lockDir, { recursive: true, force: true });
     }
@@ -34122,12 +34199,12 @@ function browserCommand(url, platform) {
 }
 function openInBrowser(url, platform = process.platform) {
   const { command, args: args2 } = browserCommand(url, platform);
-  return new Promise((resolve18) => {
+  return new Promise((resolve19) => {
     const child = spawn(command, args2, { detached: true, stdio: "ignore", windowsHide: true });
-    child.once("error", () => resolve18(false));
+    child.once("error", () => resolve19(false));
     child.once("spawn", () => {
       child.unref();
-      resolve18(true);
+      resolve19(true);
     });
   });
 }
@@ -34170,12 +34247,12 @@ async function startServer(runtimeEntry, options, paths, port) {
       ...process.env,
       SUGO_DASHBOARD_PORT: String(port),
       BUILD_ID: buildId,
-      HARNESS_PATH: join36(options.pluginRoot, "harness-library"),
-      HARNESS_OVERRIDE_PATH: join36(sugoHomeDir(), ".claude", "sugo", "harness-overrides"),
+      HARNESS_PATH: join37(options.pluginRoot, "harness-library"),
+      HARNESS_OVERRIDE_PATH: join37(sugoHomeDir(), ".claude", "sugo", "harness-overrides"),
       SKILLS_PATH: options.pluginRoot,
-      SUGO_WEEKLY_ENGINE: join36(options.pluginRoot, "weekly"),
-      SUGO_HARNESS_FEATURE_ENGINE: join36(options.pluginRoot, "dist", "dashboard-harness-feature.mjs"),
-      SUGO_PROJECT_MANAGE_ENGINE: join36(options.pluginRoot, "dist", "dashboard-project-manage.mjs")
+      SUGO_WEEKLY_ENGINE: join37(options.pluginRoot, "weekly"),
+      SUGO_HARNESS_FEATURE_ENGINE: join37(options.pluginRoot, "dist", "dashboard-harness-feature.mjs"),
+      SUGO_PROJECT_MANAGE_ENGINE: join37(options.pluginRoot, "dist", "dashboard-project-manage.mjs")
     }
   });
   child.on("exit", () => {
@@ -34191,7 +34268,7 @@ async function ensureDashboard(options) {
   const paths = options.paths ?? dashboardPaths();
   const nodeVersion = options.nodeVersion ?? process.versions.node;
   const runtime = options.runtime ?? (options.buildId ? null : await prepareConsoleRuntime(options.pluginRoot));
-  const runtimeEntry = runtime?.entryPath ?? (options.buildId ? join36(options.pluginRoot, "dashboard-runtime", "server.mjs") : void 0);
+  const runtimeEntry = runtime?.entryPath ?? (options.buildId ? join37(options.pluginRoot, "dashboard-runtime", "server.mjs") : void 0);
   const buildId = options.buildId ?? runtime?.buildId;
   try {
     if (!isSupportedNode(nodeVersion)) {
@@ -34235,7 +34312,7 @@ async function ensureDashboard(options) {
 }
 
 // src/lifecycle/consoleOnDemand.ts
-var consolePluginRoot = join37(dirname15(fileURLToPath3(import.meta.url)), "..");
+var consolePluginRoot = join38(dirname15(fileURLToPath3(import.meta.url)), "..");
 async function controlConsole(action, options = {}) {
   const result3 = await controlDashboard(action, { pluginRoot: consolePluginRoot, ...options });
   if (result3.running && action !== "status" && action !== "stop") {
@@ -34567,7 +34644,7 @@ async function handleSugoRoadmap(rawArgs) {
           const payload = JSON.parse(resumed.content[0].text);
           return ok4({ ...payload, automaticResume: true });
         }
-        await new Promise((resolve18) => setTimeout(resolve18, Math.max(0, Math.min(pollIntervalMs, deadline - Date.now()))));
+        await new Promise((resolve19) => setTimeout(resolve19, Math.max(0, Math.min(pollIntervalMs, deadline - Date.now()))));
       }
       if (Date.now() >= autoResumeUntil) {
         return ok4({ automaticResumeExpired: true, message: "\uC790\uB3D9 \uC7AC\uAC1C \uB300\uAE30\uAC00 \uB05D\uB0AC\uC2B5\uB2C8\uB2E4. Console\uC5D0\uC11C \uC7AC\uAC1C \uD504\uB86C\uD504\uD2B8\uB97C \uBCF5\uC0AC\uD574 \uC785\uB825\uD558\uC138\uC694." });
@@ -34738,8 +34815,8 @@ function errorResult14(errorCode, message) {
 }
 
 // src/tools/sugoSpecWriter.ts
-import { access as access6, readFile as readFile33, stat as stat6 } from "node:fs/promises";
-import { isAbsolute as isAbsolute9, join as join38, relative as relative9, resolve as resolve14, sep as sep6 } from "node:path";
+import { access as access7, readFile as readFile33, stat as stat7 } from "node:fs/promises";
+import { isAbsolute as isAbsolute9, join as join39, relative as relative9, resolve as resolve15, sep as sep6 } from "node:path";
 init_homeDir();
 var sugoSpecWriterInputSchema = {
   action: external_exports.enum(["context", "complete"]),
@@ -34800,28 +34877,28 @@ function specSlug(title) {
 }
 async function nextSpecTarget(title) {
   const date3 = localDateKey();
-  const root = join38(sugoHomeDir(), ".claude", "sugo", "specs");
-  const featureDir = join38(root, date3, specSlug(title));
+  const root = join39(sugoHomeDir(), ".claude", "sugo", "specs");
+  const featureDir = join39(root, date3, specSlug(title));
   let version2 = 1;
-  while (await access6(join38(featureDir, `v${version2}`)).then(() => true, () => false)) version2 += 1;
-  const directory = join38(featureDir, `v${version2}`);
-  return { root, date: date3, version: version2, directory, path: join38(directory, "spec.md") };
+  while (await access7(join39(featureDir, `v${version2}`)).then(() => true, () => false)) version2 += 1;
+  const directory = join39(featureDir, `v${version2}`);
+  return { root, date: date3, version: version2, directory, path: join39(directory, "spec.md") };
 }
 function managedSpecPath(specPath) {
-  const root = resolve14(sugoHomeDir(), ".claude", "sugo", "specs");
-  const rel = relative9(root, resolve14(specPath));
+  const root = resolve15(sugoHomeDir(), ".claude", "sugo", "specs");
+  const rel = relative9(root, resolve15(specPath));
   if (!rel || rel.startsWith(`..${sep6}`) || rel === ".." || isAbsolute9(rel)) return false;
   const parts2 = rel.split(sep6);
   return parts2.length === 4 && /^\d{8}$/.test(parts2[0]) && parts2[1].length > 0 && /^v[1-9]\d*$/.test(parts2[2]) && parts2[3] === "spec.md";
 }
 async function invalidProjectReviewFiles(projectPath, paths) {
-  const root = resolve14(projectPath);
+  const root = resolve15(projectPath);
   const invalid = [];
   for (const path of paths) {
-    const target = resolve14(root, path);
+    const target = resolve15(root, path);
     const rel = relative9(root, target);
     const inside = rel !== ".." && !rel.startsWith(`..${sep6}`) && !isAbsolute9(rel);
-    const isFile = inside && await stat6(target).then((entry) => entry.isFile(), () => false);
+    const isFile = inside && await stat7(target).then((entry) => entry.isFile(), () => false);
     if (!isFile) invalid.push(path);
   }
   return invalid;
@@ -34836,7 +34913,7 @@ async function handleSugoSpecWriter(rawArgs) {
     return result({ ok: false, errorCode: "PROJECT_MISMATCH", expected: spec.projectPath, received: args2.projectPath });
   }
   if (args2.action === "context") {
-    const dir = join38(sugoHomeDir(), ".claude", "sugo", "spec-attachments", encodeURIComponent(args2.workspace), encodeURIComponent(spec.id));
+    const dir = join39(sugoHomeDir(), ".claude", "sugo", "spec-attachments", encodeURIComponent(args2.workspace), encodeURIComponent(spec.id));
     try {
       const [attachments, references, draftContent] = await Promise.all([
         downloadSpecAttachments(args2.workspace, spec.id, dir),
@@ -34899,7 +34976,7 @@ async function handleSugoSpecWriter(rawArgs) {
     if (invalidFiles.length > 0) {
       return result({ ok: false, errorCode: "SPEC_REVIEW_PROJECT_FILE_INVALID", invalidFiles });
     }
-    const attachmentDir = join38(sugoHomeDir(), ".claude", "sugo", "spec-attachments", encodeURIComponent(args2.workspace), encodeURIComponent(spec.id));
+    const attachmentDir = join39(sugoHomeDir(), ".claude", "sugo", "spec-attachments", encodeURIComponent(args2.workspace), encodeURIComponent(spec.id));
     const [attachments, references] = await Promise.all([
       downloadSpecAttachments(args2.workspace, spec.id, attachmentDir),
       fetchSpecReferences(args2.workspace, spec.id)
@@ -34907,9 +34984,9 @@ async function handleSugoSpecWriter(rawArgs) {
     if (attachments === null || references === null) {
       return result({ ok: false, errorCode: "SPEC_REVIEW_SOURCE_UNAVAILABLE", message: "Dashboard\uC758 \uAE30\uD68D\uC790\uB8CC \uBAA9\uB85D\uC744 \uAC80\uC99D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." });
     }
-    const reviewedAttachments = new Set(args2.reviewEvidence.attachmentPaths.map((path) => resolve14(path)));
+    const reviewedAttachments = new Set(args2.reviewEvidence.attachmentPaths.map((path) => resolve15(path)));
     const reviewedReferences = new Set(args2.reviewEvidence.referenceUrls);
-    const missingAttachments = attachments.filter((path) => !reviewedAttachments.has(resolve14(path)));
+    const missingAttachments = attachments.filter((path) => !reviewedAttachments.has(resolve15(path)));
     const missingReferences = references.filter((reference) => !reviewedReferences.has(reference.url));
     if (missingAttachments.length > 0 || missingReferences.length > 0) {
       return result({
@@ -35126,7 +35203,7 @@ function errorResult15(errorCode, message) {
 }
 
 // src/tools/sugoUpdate.ts
-import { resolve as resolve15 } from "node:path";
+import { resolve as resolve16 } from "node:path";
 init_registry();
 init_sync();
 var sugoUpdateInputSchema = {
@@ -35139,7 +35216,7 @@ var sugoUpdateInputSchema = {
 var SugoUpdateArgs = external_exports.object(sugoUpdateInputSchema);
 async function handleSugoUpdate(rawArgs) {
   const args2 = SugoUpdateArgs.parse(rawArgs);
-  const projectPath = resolve15(args2.projectPath);
+  const projectPath = resolve16(args2.projectPath);
   const existing = await findRegistryEntry(projectPath);
   if (!existing) {
     return errorResult16("PROJECT_NOT_REGISTERED", `\uB4F1\uB85D\uB41C \uD504\uB85C\uC81D\uD2B8\uAC00 \uC544\uB2D9\uB2C8\uB2E4. \uBA3C\uC800 sugo_add\uB85C \uB4F1\uB85D\uD558\uC138\uC694: ${projectPath}`);
@@ -35266,7 +35343,7 @@ init_context();
 
 // src/harness/validationConfig.ts
 import { readFile as readFile34 } from "node:fs/promises";
-import { join as join39 } from "node:path";
+import { join as join40 } from "node:path";
 init_config();
 init_featureState();
 function parseValidationYaml(content) {
@@ -35285,7 +35362,7 @@ async function loadProjectValidationConfigs(projectPath) {
   const result3 = /* @__PURE__ */ new Map();
   if (!config2) return result3;
   for (const applied of config2.appliedHarnesses) {
-    const path = join39(projectPath, "sugo", "harness", applied.id, "validation.yaml");
+    const path = join40(projectPath, "sugo", "harness", applied.id, "validation.yaml");
     try {
       const content = await readFile34(path, "utf-8");
       result3.set(applied.id, parseValidationYaml(content));
@@ -36102,11 +36179,11 @@ function errorResult18(errorCode, message) {
 
 // src/work/gitHistory.ts
 init_fsUtil();
-import { execFile as execFile4 } from "node:child_process";
+import { execFile as execFile5 } from "node:child_process";
 import { mkdir as mkdir23, realpath as realpath6 } from "node:fs/promises";
-import { isAbsolute as isAbsolute10, join as join40, relative as relative10, resolve as resolve16, sep as sep7 } from "node:path";
-import { promisify as promisify4 } from "node:util";
-var execFileAsync3 = promisify4(execFile4);
+import { isAbsolute as isAbsolute10, join as join41, relative as relative10, resolve as resolve17, sep as sep7 } from "node:path";
+import { promisify as promisify5 } from "node:util";
+var execFileAsync3 = promisify5(execFile5);
 async function git2(cwd, args2) {
   try {
     return (await execFileAsync3("git", args2, { cwd, encoding: "utf8", maxBuffer: 2e7 })).stdout.trim();
@@ -36119,7 +36196,7 @@ async function repositoryScopes(projects) {
   for (const project of projects) {
     const root = await git2(project, ["rev-parse", "--show-toplevel"]);
     if (!root) continue;
-    const [canonicalRoot, canonicalProject] = await Promise.all([realpath6(resolve16(root)), realpath6(resolve16(project))]);
+    const [canonicalRoot, canonicalProject] = await Promise.all([realpath6(resolve17(root)), realpath6(resolve17(project))]);
     const rel = relative10(canonicalRoot, canonicalProject);
     if (isAbsolute10(rel) || rel === ".." || rel.startsWith(`..${sep7}`)) continue;
     const paths = byRoot.get(root) ?? /* @__PURE__ */ new Set();
@@ -36149,7 +36226,7 @@ async function backfillWorkspaceGitHistory(workspace) {
   }
   const unique2 = [...new Map(logs.map((log) => [log.id, log])).values()];
   await mkdir23(historyDir(workspace.name), { recursive: true });
-  await Promise.all(unique2.map((log) => atomicWriteFile(join40(historyDir(workspace.name), `${log.id}.json`), JSON.stringify(log, null, 2))));
+  await Promise.all(unique2.map((log) => atomicWriteFile(join41(historyDir(workspace.name), `${log.id}.json`), JSON.stringify(log, null, 2))));
   return unique2;
 }
 
@@ -36368,8 +36445,8 @@ async function handleSugoAwsContext(rawArgs) {
 }
 
 // src/tools/sugoUninstall.ts
-import { access as access7, mkdir as mkdir24, readFile as readFile35, rename as rename3, rm as rm8, rmdir as rmdir2, writeFile as writeFile4 } from "node:fs/promises";
-import { dirname as dirname16, join as join41, resolve as resolve17 } from "node:path";
+import { access as access8, mkdir as mkdir24, readFile as readFile35, rename as rename3, rm as rm8, rmdir as rmdir2, writeFile as writeFile4 } from "node:fs/promises";
+import { dirname as dirname16, join as join42, resolve as resolve18 } from "node:path";
 init_homeDir();
 init_installManifest();
 init_registry();
@@ -36417,33 +36494,33 @@ async function cleanupProject(projectPath, manifest) {
   const preserved = [];
   if (manifest) {
     await restoreRoot(
-      join41(projectPath, "CLAUDE.md"),
+      join42(projectPath, "CLAUDE.md"),
       manifest.rootClaudeOriginal,
       "<!-- sugo:harness-rules:start -->",
       "<!-- sugo:harness-rules:end -->"
     );
     await restoreRoot(
-      join41(projectPath, "AGENTS.md"),
+      join42(projectPath, "AGENTS.md"),
       manifest.rootAgentsOriginal,
       "<!-- sugo:project-context:start -->",
       "<!-- sugo:project-context:end -->"
     );
     if (manifest.sugoDirExisted) {
       for (const rel of manifest.managedFiles) {
-        const path = join41(projectPath, rel);
+        const path = join42(projectPath, rel);
         await rm8(path, { force: true, recursive: true });
-        await pruneEmptyParents(path, join41(projectPath, "sugo"));
+        await pruneEmptyParents(path, join42(projectPath, "sugo"));
       }
-      await rm8(join41(projectPath, "sugo", "install-manifest.json"), { force: true });
-      await rmdir2(join41(projectPath, "sugo")).catch(() => {
+      await rm8(join42(projectPath, "sugo", "install-manifest.json"), { force: true });
+      await rmdir2(join42(projectPath, "sugo")).catch(() => {
       });
       preserved.push("sugo/ (\uC124\uCE58 \uC804\uBD80\uD130 \uC874\uC7AC\uD558\uC5EC \uC18C\uC720\uAD8C \uBD88\uBA85 \uD30C\uC77C \uBCF4\uC874)");
     } else {
-      await rm8(join41(projectPath, "sugo"), { force: true, recursive: true });
+      await rm8(join42(projectPath, "sugo"), { force: true, recursive: true });
     }
     for (const rel of manifest.managedFiles.filter((path) => path.startsWith(".claude/rules/"))) {
-      await rm8(join41(projectPath, rel), { force: true });
-      await rmdir2(dirname16(join41(projectPath, rel))).catch(() => {
+      await rm8(join42(projectPath, rel), { force: true });
+      await rmdir2(dirname16(join42(projectPath, rel))).catch(() => {
       });
     }
   } else {
@@ -36457,16 +36534,16 @@ function handleSugoUninstall(rawArgs) {
 }
 async function uninstallSugo(rawArgs, deps) {
   const args2 = Args2.parse(rawArgs);
-  const activeRoot = join41(sugoHomeDir(), ".claude", "sugo");
-  const productRoot = join41(sugoHomeDir(), ".sugo");
-  const archiveRoot = join41(productRoot, "data");
+  const activeRoot = join42(sugoHomeDir(), ".claude", "sugo");
+  const productRoot = join42(sugoHomeDir(), ".sugo");
+  const archiveRoot = join42(productRoot, "data");
   if (args2.action === "discard") {
     if (args2.confirmation !== "DELETE_RETAINED_DATA") return error2("CONFIRMATION_REQUIRED", "confirmation\uC5D0 DELETE_RETAINED_DATA\uB97C \uC815\uD655\uD788 \uC785\uB825\uD574\uC57C \uD569\uB2C8\uB2E4.");
     await rm8(archiveRoot, { recursive: true, force: true });
     return result2({ ok: true, action: "discard", retainedDataRemoved: true });
   }
   if (args2.action === "restore") {
-    const archivedRegistry = await readFile35(join41(archiveRoot, "registry.json"), "utf8").then(JSON.parse, () => null);
+    const archivedRegistry = await readFile35(join42(archiveRoot, "registry.json"), "utf8").then(JSON.parse, () => null);
     if (!archivedRegistry) return error2("NO_RETAINED_DATA", "\uBCF5\uAD6C\uD560 \uBE44\uD65C\uC131 Sugo \uB370\uC774\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
     const paths2 = dashboardPaths();
     if (!(await stopDashboard(paths2)).stopped) return error2("DASHBOARD_STILL_RUNNING", DASHBOARD_RUNNING_MESSAGE);
@@ -36475,9 +36552,9 @@ async function uninstallSugo(rawArgs, deps) {
     await rename3(archiveRoot, activeRoot);
     await rm8(paths2.stateFile, { force: true });
     await rm8(paths2.lockDir, { recursive: true, force: true });
-    for (const entry of archivedRegistry) await syncProjectHarness({ projectPath: resolve17(entry.path), workspace: entry.workspace });
+    for (const entry of archivedRegistry) await syncProjectHarness({ projectPath: resolve18(entry.path), workspace: entry.workspace });
     const dashboard = await ensureDashboard({
-      pluginRoot: deps.pluginRoot ?? join41(dirname16(process.argv[1] ?? ""), ".."),
+      pluginRoot: deps.pluginRoot ?? join42(dirname16(process.argv[1] ?? ""), ".."),
       buildId: deps.buildId,
       port: deps.port
     });
@@ -36485,8 +36562,8 @@ async function uninstallSugo(rawArgs, deps) {
   }
   const projects = await loadRegistry();
   const preview = await Promise.all(projects.map(async ({ path }) => ({
-    projectPath: resolve17(path),
-    ownershipRecorded: await loadInstallManifest(resolve17(path)) !== null
+    projectPath: resolve18(path),
+    ownershipRecorded: await loadInstallManifest(resolve18(path)) !== null
   })));
   const requiredConfirmation = args2.mode === "purge" ? CONFIRMATION : "UNINSTALL_SUGO";
   const paths = dashboardPaths();
@@ -36499,19 +36576,19 @@ async function uninstallSugo(rawArgs, deps) {
   if (!(await stopDashboard(paths)).stopped) return error2("DASHBOARD_STILL_RUNNING", DASHBOARD_RUNNING_MESSAGE);
   const preserved = [];
   for (const { path } of projects) {
-    const projectPath = resolve17(path);
+    const projectPath = resolve18(path);
     const paths2 = await cleanupProject(projectPath, await loadInstallManifest(projectPath));
     if (paths2.length) preserved.push({ projectPath, paths: paths2 });
   }
   if (args2.mode === "retain") {
     await mkdir24(productRoot, { recursive: true });
     await rm8(archiveRoot, { recursive: true, force: true });
-    if (await access7(activeRoot).then(() => true, () => false)) await rename3(activeRoot, archiveRoot);
+    if (await access8(activeRoot).then(() => true, () => false)) await rename3(activeRoot, archiveRoot);
   } else {
     await rm8(activeRoot, { recursive: true, force: true });
     await rm8(productRoot, { recursive: true, force: true });
   }
-  const verifiedClean = !await access7(activeRoot).then(() => true, () => false);
+  const verifiedClean = !await access8(activeRoot).then(() => true, () => false);
   return result2({ ok: true, action: "execute", mode: args2.mode, verifiedClean, cleanedProjects: projects.length, retainedDataPath: args2.mode === "retain" ? archiveRoot : null, preserved });
 }
 function result2(body2) {
@@ -36524,10 +36601,10 @@ function error2(errorCode, message) {
 // src/lifecycle/recoveryInstaller.ts
 init_homeDir();
 import { copyFile, mkdir as mkdir25 } from "node:fs/promises";
-import { dirname as dirname17, join as join42 } from "node:path";
+import { dirname as dirname17, join as join43 } from "node:path";
 async function ensureRecoveryUtility() {
-  const source = join42(dirname17(process.argv[1] ?? ""), "..", "scripts", "sugo-uninstall-standalone.mjs");
-  const target = join42(sugoHomeDir(), ".sugo", "bin", "sugo-uninstall.mjs");
+  const source = join43(dirname17(process.argv[1] ?? ""), "..", "scripts", "sugo-uninstall-standalone.mjs");
+  const target = join43(sugoHomeDir(), ".sugo", "bin", "sugo-uninstall.mjs");
   await mkdir25(dirname17(target), { recursive: true });
   await copyFile(source, target);
 }

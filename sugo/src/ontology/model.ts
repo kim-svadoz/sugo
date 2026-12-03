@@ -247,6 +247,8 @@ export const ACTION_GATES = {
   ],
   docs_done: [],
   commit: [
+    { gateId: "GIT_COMMIT_BASELINE_REQUIRED", checkedOnAction: "commit", evidenceSource: "Git worktree and recorded baseline", enforcement: "hard" },
+    { gateId: "GIT_COMMIT_SCOPE_REQUIRED", checkedOnAction: "commit", evidenceSource: "recorded or Git-discovered changed paths", enforcement: "hard" },
     { gateId: "GIT_COMMIT_REQUIRED", checkedOnAction: "commit", evidenceSource: "Git baseline ancestry, committed paths and clean worktree for captured work", enforcement: "hard" },
     { gateId: "TODO_SPEC_MISSING_AT_COMMIT", checkedOnAction: "commit", evidenceSource: "feature branch TODO-SPEC file", enforcement: "hard-with-explicit-bypass" },
     { gateId: "TODO_SPEC_SYNC_REQUIRED", checkedOnAction: "commit", evidenceSource: "TODO-SPEC start snapshot ↔ commit content", enforcement: "hard-with-explicit-bypass" },

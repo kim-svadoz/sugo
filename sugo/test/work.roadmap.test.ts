@@ -1,3 +1,6 @@
+import { reconcileLatestCancelledRuns } from "../src/work/cancelledRun.js";
+import { addTask, getTask, updateTask } from "../src/work/task.js";
+import type { PlanSession } from "../src/types.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,6 +47,27 @@ it("취소한 patch 차수만 제거하고 완료된 작업 결과는 보존한�
   expect((await getRoadmapNode("ws1", "T-1"))?.lineage).toEqual([
     { version: 0, completedAt: "2026-01-01", workResult: { path: "work-result.md" } },
   ]);
+});
+
+it("재동기화에서 마지막으로 취소된 patch를 복구하되 뒤에 시작한 작업은 건드리지 않는다", async () => {
+  const workspace = "ws1";
+  const task = await addTask(workspace, { title: "로그인", project: fakeHome, status: "done" });
+  await reconcileRoadmapWithTasks(workspace, [task]);
+  await recordRoadmapWorkResult(workspace, task.id, { path: "/base/work-result.md" }, { version: 0, completedAt: "2026-01-01" });
+  await updateTask(workspace, task.id, { status: "in_progress", patchInfo: { parentTaskId: task.id, patchVersion: 1 } });
+  await beginRoadmapPatch(workspace, task.id, 1, "재작업", "2026-01-02");
+  const cancelled = {
+    id: "cancelled", state: "CODE_RUNNING", featureName: "로그인", projectPath: fakeHome,
+    startedAt: "2026-01-02", updatedAt: "2026-01-02", cancelledAt: "2026-01-02",
+    data: { linkedWorkspace: workspace, linkedTaskId: task.id, patch: { version: 1, baseWorkResultPath: "/base/work-result.md" } },
+  } as PlanSession;
+  const newer = { ...cancelled, id: "another", startedAt: "2026-01-03", cancelledAt: undefined };
+  await reconcileLatestCancelledRuns([cancelled, newer]);
+  expect((await getTask(workspace, task.id))?.status).toBe("in_progress");
+  await reconcileLatestCancelledRuns([cancelled]);
+  await reconcileLatestCancelledRuns([cancelled]);
+  expect((await getTask(workspace, task.id))?.status).toBe("done");
+  expect((await getRoadmapNode(workspace, task.id))?.lineage?.map(entry => entry.version)).toEqual([0]);
 });
 
 describe("human decision blocker", () => {

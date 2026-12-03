@@ -1071,7 +1071,7 @@ export function SchedulePage() {
               <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                 <div>
                   <h3 className="text-sm font-semibold text-white">{selected.status === "done" ? "후속 개발" : "작업 준비"}</h3>
-                  <p className="mt-1 text-[11.5px] text-slate-300">{selected.status === "done" ? "마지막 완료 결과를 기준으로 다음 patch를 시작합니다." : scheduleSpecStage(selected) === "ready" ? "작성된 SPEC으로 feat를 시작하거나, 필요하면 SPEC을 다시 작성합니다." : "실행 에이전트를 선택하고 SPEC 작성 명령을 생성합니다."}</p>
+                  <p className="mt-1 text-[11.5px] text-slate-300">{selected.status === "done" ? "같은 SPEC에서 새 Run을 시작하거나 마지막 완료 결과를 기준으로 patch를 시작합니다." : scheduleSpecStage(selected) === "ready" ? "작성된 SPEC으로 feat를 시작하거나, 필요하면 SPEC을 다시 작성합니다." : "실행 에이전트를 선택하고 SPEC 작성 명령을 생성합니다."}</p>
                 </div>
               {scheduleSpecStage(selected) !== "in_progress" && (
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -1103,6 +1103,14 @@ export function SchedulePage() {
               )}
               {selected.status === "done" && (
                 <div className="flex flex-wrap items-center gap-2">
+                  {selected.project_path && selected.spec_path && <button
+                    type="button"
+                    onClick={() => void copyWorkflowCommand("feat", buildFeatCommand(selected))}
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-violet-400/35 bg-violet-400/10 px-4 text-xs font-semibold text-violet-100 hover:bg-violet-400/20"
+                  >
+                    {copied === "feat" ? <Check size={14} /> : <Copy size={14} />}
+                    {copied === "feat" ? "복사됨" : "새 Run 명령 복사"}
+                  </button>}
                   <button
                     disabled={!latestWorkResultPath(selected)}
                     onClick={() => { const path = latestWorkResultPath(selected); if (path) void copyWorkflowCommand("patch", buildPatchCommand(path)); }}

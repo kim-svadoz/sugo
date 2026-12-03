@@ -1,3 +1,4 @@
+import { reconcileCancelledRun } from "../work/cancelledRun.js";
 import { collectSourceRevision } from "../sourceRevision.js";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
@@ -13,7 +14,7 @@ import { resolveDashboardConfig } from "../dashboard/config.js";
 import { fetchBlockerDecision, fetchCalibratedRatio, fetchUnlinkedSpecDrafts, updateScheduleSpecField } from "../dashboard/fetch.js";
 import { captureWorkResultBaseline, discoverWorkResultPaths, snapshotWorkResultFiles } from "../dashboard/workResultFiles.js";
 import { syncRoadmapSnapshot } from "../dashboard/sync.js";
-import { collectPrRefs } from "../prRefs.js";
+import { collectPrRefs, runGit } from "../prRefs.js";
 import { validateIntegration, validateManifest, type DecomposeManifest } from "../decompose.js";
 import { checkEvidenceReuseGate, computeChangedFilesFingerprint } from "../fingerprint.js";
 import { currentGitBranch, featureBranchName } from "../gitBranch.js";
@@ -49,9 +50,9 @@ import { checkpointApplies } from "../work/matching.js";
 import { completedCycleTitle, taskCycleTitle } from "../taskTitle.js";
 import { addWorkLog } from "../work/history.js";
 import { listCheckpoints, pullCheckpointsToRules } from "../work/checkpoint.js";
-import { applyTaskRequirementCoverage, backfillRoadmapTask, beginRoadmapPatch, cancelRoadmapTask, completeTaskConfirmation, getRoadmapNode, listRoadmapNodes, reconcileRoadmapWithTasks, recordRoadmapWorkResult, replaceTaskRequirements, updateRoadmapNodeRuntimeAssessment, updateRoadmapNodeStatus, upsertRoadmapNodes } from "../work/roadmap.js";
+import { applyTaskRequirementCoverage, backfillRoadmapTask, beginRoadmapPatch, completeTaskConfirmation, getRoadmapNode, listRoadmapNodes, reconcileRoadmapWithTasks, recordRoadmapWorkResult, replaceTaskRequirements, updateRoadmapNodeRuntimeAssessment, updateRoadmapNodeStatus, upsertRoadmapNodes } from "../work/roadmap.js";
 import { promotePrdRequirements } from "../work/roadmapReq.js";
-import { addTask, findTaskByPrdRef, getTask, listTasks, updateTask } from "../work/task.js";
+import { addTask, findTaskByPrdRef, listTasks, updateTask } from "../work/task.js";
 import type { Task, TaskPatchInfo } from "../work/types.js";
 import {
   computeCompletionGrade,
@@ -713,10 +714,21 @@ export async function handleSugoPlan(rawArgs: unknown) {
     return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
   }
 
-  const commitBaseline = action === "commit" ? session.data.chainInfo.workResultBaseline : undefined;
+  const postHoc = session.data.postHocCapture;
+  const commitBaseline = action === "commit"
+    ? session.data.chainInfo.workResultBaseline ?? (postHoc && { commit: postHoc.baselineRevision, preexistingPaths: [] })
+    : undefined;
+  const isGitCommit = action === "commit" && (commitBaseline !== undefined
+    || await runGit(["rev-parse", "--is-inside-work-tree"], session.projectPath) === "true");
+  if (isGitCommit && !commitBaseline) {
+    return errorResult("GIT_COMMIT_BASELINE_REQUIRED", "Git 작업 시작 기준점을 확인할 수 없어 완료 처리를 중지했습니다. 기존 변경을 보존한 뒤 검증할 기준점이 있는 작업으로 이어가세요.");
+  }
   const commitPaths = action === "commit"
-    ? await discoverWorkResultPaths(session.projectPath, [...new Set([...(session.data.chainInfo.changedFiles ?? []), ...(session.data.chainInfo.reviewedWorkResultPaths ?? [])])], commitBaseline)
+    ? postHoc ? postHoc.changedFiles : await discoverWorkResultPaths(session.projectPath, [...new Set([...(session.data.chainInfo.changedFiles ?? []), ...(session.data.chainInfo.reviewedWorkResultPaths ?? [])])], commitBaseline)
     : [];
+  if (isGitCommit && !commitPaths.length) {
+    return errorResult("GIT_COMMIT_SCOPE_REQUIRED", "Git에 반영됐는지 대조할 작업 파일이 없습니다. 리뷰에 포함된 변경 범위를 확인하세요.");
+  }
   if (action === "commit" && args.commitCheckOnly) {
     return { content: [{ type: "text" as const, text: JSON.stringify({
       ok: true, sessionId: session.id, state: "COMMIT_PENDING", changedFiles: commitPaths,
@@ -767,6 +779,7 @@ export async function handleSugoPlan(rawArgs: unknown) {
 
   // ── decompose 오케스트레이션: 매니페스트 생성/서브태스크 상태 갱신/integrate 시 changedFiles 합류.
   if (action === "decompose" && args.manifest) {
+    session.data.chainInfo.workResultBaseline ??= await captureWorkResultBaseline(session.projectPath);
     const manifestWithStatus: DecomposeManifest = {
       subtasks: args.manifest.subtasks.map((s) => ({ ...s, status: "pending" as const })),
     };
@@ -1399,7 +1412,7 @@ export async function handleSugoPlan(rawArgs: unknown) {
     // ── prRefs: 완료 시점에 git 원격/브랜치를 읽어 대시보드 "Create PR" 버튼을 급전한다.
     // git 저장소가 아니거나 원격이 없으면 조용히 undefined(막지 않음).
     const prRefs = (await collectPrRefs(session.projectPath)) ?? undefined;
-    const baseline = session.data.chainInfo.workResultBaseline;
+    const baseline = commitBaseline;
     const resultPaths = commitPaths;
     const workLog = await addWorkLog(workspace, {
       task_id: session.data.linkedTaskId,
@@ -1488,23 +1501,12 @@ export async function handleSugoPlan(rawArgs: unknown) {
     });
   }
 
-  if (action === "cancel" && session.state !== "DONE" && session.data.linkedWorkspace && session.data.linkedTaskId) {
-    const { linkedWorkspace: workspace, linkedTaskId: taskId, patch } = session.data;
-    const task = await getTask(workspace, taskId);
-    const node = await getRoadmapNode(workspace, taskId);
-    if (task?.status === "in_progress" && (task.patchInfo?.patchVersion === patch?.version || (patch && !task.patchInfo && !node?.workResult))) {
-      const previous = patch ? node?.lineage?.filter(entry => entry.version < patch.version && entry.workResult).at(-1) : undefined;
-      await cancelRoadmapTask(workspace, taskId, patch?.version);
-      await updateTask(workspace, taskId, { status: previous ? "done" : "dropped", patchInfo: null });
-      await reconcileRoadmapWithTasks(workspace, await listTasks(workspace));
-      if (previous?.requirements?.length) {
-        await replaceTaskRequirements(workspace, taskId, previous.requirements.map(requirement => ({
-          ...requirement, level: "subtask", parent: taskId, dependsOn: [],
-        })));
-      }
-      await syncRoadmapSnapshot(workspace, await listRoadmapNodes(workspace));
-    }
+  if (action === "cancel" && session.state !== "DONE") {
     delete session.data.humanDecisionGate;
+    await saveSession(session);
+    if (await reconcileCancelledRun(session) && session.data.linkedWorkspace) {
+      await syncRoadmapSnapshot(session.data.linkedWorkspace, await listRoadmapNodes(session.data.linkedWorkspace));
+    }
   }
 
   // explain_state의 실행 근거. 상태를 실제로 바꾼 성공 action만 기록한다. oracle_done/status/cancel처럼

@@ -1,5 +1,6 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
+import { executeContractRed } from "../contractRedRun.js";
 import { readContractAssertionFailure } from "../contractRedReport.js";
 import { z } from "zod";
 import { applyContractPhase } from "../contractEvidence.js";
@@ -9,10 +10,11 @@ export const sugoRecordContractEvidenceInputSchema = {
   sessionId: z.string().describe("sugo_plan(start)으로 발급된 세션 id"),
   contractId: z.string().describe("계약(요구사항 단위) 식별자 — 같은 id로 red/green을 각각 기록"),
   phase: z.enum(["red", "green"]).describe("red=구현 전 실패 확인, green=구현 후 통과 확인"),
-  command: z.string().describe("실행한 명령"),
+  command: z.string().optional().describe("직접 실행하지 않는 증거의 실행 명령"),
   reportPath: z.string().optional().describe("red 증거의 프로젝트 내 JUnit XML 리포트 경로"),
   testId: z.string().optional().describe("리포트에서 검증할 정확한 classname#name"),
-  exitCode: z.number().describe("프로세스 종료코드"),
+  runner: z.enum(["gradle", "maven"]).optional().describe("JVM red: Sugo가 지정 테스트를 직접 실행할 빌드 도구"),
+  exitCode: z.number().optional().describe("직접 실행하지 않는 증거의 프로세스 종료코드"),
 };
 
 const SugoRecordContractEvidenceArgs = z.object(sugoRecordContractEvidenceInputSchema);
@@ -29,11 +31,21 @@ export async function handleSugoRecordContractEvidence(rawArgs: unknown) {
   }
   const session = await loadSession(args.sessionId);
 
+  let exitCode = args.exitCode;
   if (args.phase === "red") {
     const jvmProject = (await Promise.all(["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "pom.xml"].map(
       file => access(join(session.projectPath, file)).then(() => true, () => false),
     ))).some(Boolean);
-    if (jvmProject || args.reportPath || args.testId) {
+    if (args.runner || (jvmProject && session.data.chainInfo.contractStartedAt)) {
+      if (session.state !== "CONTRACT_RUNNING" || session.cancelledAt) {
+        return errorResult("CONTRACT_RED_STAGE_REQUIRED", "계약 테스트 red 실행은 취소되지 않은 구현 전 계약 테스트 단계에서만 가능합니다.");
+      }
+      const result = args.runner && args.reportPath && args.testId
+        ? await executeContractRed(session.projectPath, args.runner, args.reportPath, args.testId)
+        : null;
+      if (!result) return errorResult("CONTRACT_ASSERTION_FAILURE_REQUIRED", "runner(gradle 또는 maven), reportPath와 classname#name 형식의 testId를 전달하세요. Sugo가 테스트를 실행하고 이번 실행에서 새로 작성된 JUnit 리포트의 assertion 실패만 red로 기록합니다.");
+      exitCode = result.exitCode;
+    } else if (jvmProject || args.reportPath || args.testId) {
       if (args.exitCode === 0 || !args.reportPath || !args.testId || !await readContractAssertionFailure(
         session.projectPath, args.reportPath, args.testId, session.data.chainInfo.contractStartedAt ?? session.startedAt,
       )) {
@@ -42,9 +54,11 @@ export async function handleSugoRecordContractEvidence(rawArgs: unknown) {
     }
   }
 
+  if (exitCode === undefined) return errorResult("CONTRACT_EXIT_CODE_REQUIRED", "실행 종료코드가 필요합니다.");
+
   const existingRecords = session.data.chainInfo.contractTests ?? [];
   const existingRecord = existingRecords.find((r) => r.contractId === args.contractId);
-  const updatedRecord = applyContractPhase(existingRecord, args.contractId, args.phase, args.exitCode, new Date().toISOString());
+  const updatedRecord = applyContractPhase(existingRecord, args.contractId, args.phase, exitCode, new Date().toISOString());
   const contractTests = [...existingRecords.filter((r) => r.contractId !== args.contractId), updatedRecord];
 
   await saveSession({

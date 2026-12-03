@@ -1,3 +1,4 @@
+import { loadSession, saveSession } from "../src/session.js";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -135,6 +136,21 @@ describe("워크스페이스 연동 전체 흐름: workspace 등록 → prd 자�
     expect(history.data.workLogs[0].files_changed).toContain("login.ts");
     expect(history.data.workLogs[0].metrics.userReportedHumanHours).toBe(2.5);
     expect(history.data.workLogs[0].metrics.estimatedHumanHours).toBeGreaterThanOrEqual(0);
+  });
+
+  it("Git 작업에서 기준점 또는 변경 파일이 없으면 완료를 막는다", async () => {
+    execFileSync("git", ["init", "-b", "main"], { cwd: projectDir });
+    const start = await call(handleSugoPlan, { action: "start", projectPath: projectDir, featureName: "empty" });
+    const session = await loadSession(start.data.sessionId);
+    session.state = "COMMIT_PENDING";
+    await saveSession(session);
+    const missing = await call(handleSugoPlan, { action: "commit", sessionId: session.id });
+    expect(missing.data.errorCode).toBe("GIT_COMMIT_BASELINE_REQUIRED");
+    session.data.chainInfo.workResultBaseline = { commit: "f".repeat(40), preexistingPaths: [] };
+    await saveSession(session);
+    const empty = await call(handleSugoPlan, { action: "commit", sessionId: session.id });
+    expect(empty.data.errorCode).toBe("GIT_COMMIT_SCOPE_REQUIRED");
+    expect((await loadSession(session.id)).state).toBe("COMMIT_PENDING");
   });
 
   it("워크스페이스 없는 프로젝트는 워크스페이스 연동이 자동으로 스킵된다(하위호환)", async () => {

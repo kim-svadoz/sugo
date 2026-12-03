@@ -14,56 +14,9 @@ var __export = (target, all) => {
 import { dirname as dirname6, join as join11 } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// src/dashboard/syncAll.ts
-import { readFile as readFile10 } from "node:fs/promises";
-
-// src/dashboard/config.ts
-import { userInfo } from "node:os";
-import { readFile } from "node:fs/promises";
+// src/session.ts
+import { mkdir as mkdir2, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-
-// src/homeDir.ts
-import { homedir } from "node:os";
-function sugoHomeDir() {
-  return process.env.SUGO_HOME_OVERRIDE ?? homedir();
-}
-
-// src/dashboard/config.ts
-function settingsFilePath() {
-  return join(sugoHomeDir(), ".claude", "sugo", "settings.json");
-}
-function currentUsername() {
-  try {
-    return userInfo().username;
-  } catch {
-    return "unknown";
-  }
-}
-async function resolveDashboardConfig() {
-  const envUrl = process.env.SUGO_DASHBOARD_API_URL;
-  if (envUrl) {
-    return {
-      enabled: true,
-      apiUrl: envUrl,
-      userId: process.env.SUGO_DASHBOARD_USER_ID ?? currentUsername(),
-      // 공개 SaaS 대시보드는 API 토큰이 필요하다(웹UI에서 발급→여기 붙여넣기). self-host/로컬은 생략 가능.
-      apiToken: process.env.SUGO_DASHBOARD_API_TOKEN
-    };
-  }
-  try {
-    const raw = await readFile(settingsFilePath(), "utf-8");
-    const parsed = JSON.parse(raw);
-    const d = parsed.dashboard;
-    if (d?.enabled && d.apiUrl) {
-      return { enabled: true, apiUrl: d.apiUrl, userId: d.userId ?? currentUsername(), apiToken: d.apiToken };
-    }
-  } catch {
-  }
-  return { enabled: false };
-}
-
-// src/dashboard/retryQueue.ts
-import { mkdir as mkdir2, readFile as readFile2 } from "node:fs/promises";
 
 // src/fsUtil.ts
 import { mkdir, open, rename, stat, unlink, writeFile } from "node:fs/promises";
@@ -124,382 +77,97 @@ async function withFileLock(lockPath, fn) {
   }
 }
 
-// src/work/storage.ts
+// src/homeDir.ts
+import { homedir } from "node:os";
+function sugoHomeDir() {
+  return process.env.SUGO_HOME_OVERRIDE ?? homedir();
+}
+
+// src/session.ts
+function sessionsDir() {
+  return join(sugoHomeDir(), ".claude", "sugo", "sessions");
+}
+async function loadAllSessions() {
+  let entries;
+  try {
+    entries = await readdir(sessionsDir());
+  } catch {
+    return [];
+  }
+  const sessions = [];
+  for (const name of entries) {
+    if (!name.endsWith(".json")) continue;
+    try {
+      const raw = await readFile(join(sessionsDir(), name), "utf-8");
+      sessions.push(JSON.parse(raw));
+    } catch {
+      continue;
+    }
+  }
+  return sessions;
+}
+
+// src/labelGuard.ts
+function labelId(label) {
+  return JSON.stringify([label.kind, label.reason, label.patchVersion, label.recordedAt, label.implementationCycle ?? 0]);
+}
+function isLabelStillInScope(labelPatchVersion, currentPatchVersion) {
+  return labelPatchVersion === currentPatchVersion;
+}
+function collectBypassLabels(labels, currentPatchVersion) {
+  return labels.filter((l) => isLabelStillInScope(l.patchVersion, currentPatchVersion));
+}
+function computeCompletionGrade(labels, currentPatchVersion, approvals = []) {
+  const inScope = collectBypassLabels(labels, currentPatchVersion).filter((l) => !(l.kind === "evidenceResnapshot" && l.supersededAt && (l.supersededByCycle ?? 0) > (l.implementationCycle ?? 0)));
+  const approved = /* @__PURE__ */ new Map();
+  for (const event of approvals) approved.set(event.labelId, event);
+  const allApproved = inScope.every((l) => {
+    const event = approved.get(labelId(l));
+    return event?.action === "approve" && event.reason.trim() && event.userId && event.kind === l.kind && event.originalReason === l.reason;
+  });
+  return { grade: inScope.length === 0 ? "verified" : allApproved ? "verified_by_human" : "unverified", bypassLabels: inScope };
+}
+
+// src/work/roadmap.ts
+import { mkdir as mkdir4, readFile as readFile4 } from "node:fs/promises";
+import { dirname as dirname3, join as join4 } from "node:path";
+
+// src/dashboard/config.ts
+import { userInfo } from "node:os";
+import { readFile as readFile2 } from "node:fs/promises";
 import { join as join2 } from "node:path";
-function workRootDir() {
-  return join2(sugoHomeDir(), ".claude", "sugo", "work");
+function settingsFilePath() {
+  return join2(sugoHomeDir(), ".claude", "sugo", "settings.json");
 }
-function workspaceDir(workspace) {
-  return join2(workRootDir(), workspace);
-}
-function workspaceFilePath(workspace) {
-  return join2(workspaceDir(workspace), "workspace.json");
-}
-function tasksFilePath(workspace) {
-  return join2(workspaceDir(workspace), "tasks.json");
-}
-function checkpointsDir(workspace) {
-  return join2(workspaceDir(workspace), "checkpoints");
-}
-function specsDir(workspace) {
-  return join2(workspaceDir(workspace), "specs");
-}
-function historyDir(workspace) {
-  return join2(workspaceDir(workspace), "history");
-}
-function roadmapFilePath(workspace) {
-  return join2(workspaceDir(workspace), "roadmap.json");
-}
-function roadmapLockPath(workspace) {
-  return `${roadmapFilePath(workspace)}.lock`;
-}
-function syncRetryQueuePath() {
-  return join2(workRootDir(), "sync-retry-queue.json");
-}
-function syncRetryQueueLockPath() {
-  return `${syncRetryQueuePath()}.lock`;
-}
-
-// src/dashboard/retryQueue.ts
-import { dirname as dirname2 } from "node:path";
-var MAX_RETRY_QUEUE_ITEMS = 100;
-var MAX_RETRY_ATTEMPTS = 5;
-function discard(file, item, cause) {
-  const reason = `${cause}: ${item.lastFailureReason ?? "unknown failure"}`;
-  file.discardedCount = (file.discardedCount ?? 0) + 1;
-  file.discardedReasons ??= {};
-  file.discardedReasons[reason] = (file.discardedReasons[reason] ?? 0) + 1;
-  console.warn(`[sugo] sync item discarded (${item.endpoint}): ${reason}`);
-}
-function failureFields(result2) {
-  return {
-    status: result2.permanent ? "permanent_failure" : "pending",
-    lastHttpStatus: result2.httpStatus,
-    lastFailureReason: result2.reason ?? "delivery failed",
-    lastFailureAt: (/* @__PURE__ */ new Date()).toISOString()
-  };
-}
-async function readQueueFile() {
+function currentUsername() {
   try {
-    const raw = await readFile2(syncRetryQueuePath(), "utf-8");
-    return JSON.parse(raw);
+    return userInfo().username;
   } catch {
-    return { items: [] };
+    return "unknown";
   }
 }
-async function writeQueueFile(file) {
-  await mkdir2(dirname2(syncRetryQueuePath()), { recursive: true });
-  await atomicWriteFile(syncRetryQueuePath(), JSON.stringify(file, null, 2));
-}
-async function enqueueRetry(endpoint, method, data, failure) {
-  await withFileLock(syncRetryQueueLockPath(), async () => {
-    const file = await readQueueFile();
-    file.items.push({ endpoint, method, data, timestamp: (/* @__PURE__ */ new Date()).toISOString(), retryCount: 0, ...failure ? failureFields(failure) : {} });
-    if (file.items.length > MAX_RETRY_QUEUE_ITEMS) {
-      const removed = file.items.splice(0, file.items.length - MAX_RETRY_QUEUE_ITEMS);
-      for (const item of removed) discard(file, item, "queue capacity exceeded");
-    }
-    await writeQueueFile(file);
-  });
-}
-async function processRetryQueue(attempt) {
-  await withFileLock(syncRetryQueueLockPath(), async () => {
-    const file = await readQueueFile();
-    const remaining = [];
-    for (const item of file.items) {
-      if (item.status === "permanent_failure") {
-        remaining.push(item);
-        continue;
-      }
-      const outcome = await attempt(item);
-      const result2 = typeof outcome === "boolean" ? { ok: outcome } : outcome;
-      if (result2.ok) continue;
-      const retried = { ...item, ...failureFields(result2), retryCount: item.retryCount + (result2.permanent ? 0 : 1) };
-      if (result2.permanent) {
-        remaining.push(retried);
-        continue;
-      }
-      if (retried.retryCount < MAX_RETRY_ATTEMPTS) remaining.push(retried);
-      else discard(file, retried, "retry attempts exhausted");
-    }
-    await writeQueueFile({ ...file, items: remaining });
-  });
-}
-
-// src/dashboard/serialize.ts
-function serializeTaskStatus(status) {
-  if (status === "idea") return "pending";
-  if (status === "dropped") return "archived";
-  return status;
-}
-function serializeTask(userId, workspaceName, task) {
-  return {
-    userId,
-    workspaceName,
-    id: task.id,
-    title: task.title,
-    project: task.project,
-    status: serializeTaskStatus(task.status),
-    priority: task.priority,
-    description: task.description,
-    summary: task.summary,
-    startedAt: task.started_at,
-    completedAt: task.completed_at
-  };
-}
-function serializeHistory(userId, workspaceName, workLog) {
-  return {
-    userId,
-    workspaceName,
-    id: workLog.id,
-    taskId: workLog.task_id,
-    taskTitle: workLog.task_title,
-    summary: workLog.summary,
-    keyDecisions: workLog.key_decisions,
-    filesChanged: workLog.files_changed,
-    completedAt: workLog.completed_at,
-    estimatedHumanHours: workLog.metrics?.estimatedHumanHours,
-    userReportedHumanHours: workLog.metrics?.userReportedHumanHours,
-    aiExecutionMinutes: workLog.metrics?.aiExecutionMinutes,
-    estimationBasis: workLog.metrics?.estimationBasis
-  };
-}
-function serializeCheckpoint(userId, workspaceName, cp2) {
-  return {
-    userId,
-    workspaceName,
-    id: cp2.id,
-    title: cp2.title,
-    category: cp2.category,
-    appliesTo: cp2.applies_to,
-    checklist: cp2.checklist,
-    checkpointDate: cp2.created_at,
-    expiresAt: cp2.expires_at
-  };
-}
-function serializeSpec(userId, workspaceName, spec) {
-  return { userId, workspaceName, id: spec.name, title: spec.name, status: "active", content: spec.content, decisionDate: spec.created_at };
-}
-function compactWorkResult(result2, summaryOnly = false) {
-  if (!result2) return void 0;
-  if (summaryOnly) {
-    const { path, startedAt, endedAt, model, summary, parentTaskId, patchVersion, seed, runtimeVerified, wiringVerified, prRefs, sourceRevision } = result2;
-    const report = result2.report ? {
-      schemaVersion: result2.report.schemaVersion,
-      kind: result2.report.kind,
-      patchVersion: result2.report.patchVersion,
-      completionGrade: result2.report.completionGrade,
-      completedAt: result2.report.completedAt,
-      bypassLabels: result2.report.bypassLabels,
-      summary: result2.report.summary,
-      verification: result2.report.verification,
-      changedFiles: [],
-      designDecisions: [],
-      knownLimitations: []
-    } : void 0;
-    return { path, startedAt, endedAt, model, summary: summary ?? result2.report?.summary, parentTaskId, patchVersion, seed, runtimeVerified, wiringVerified, prRefs, sourceRevision, report };
+async function resolveDashboardConfig() {
+  const envUrl = process.env.SUGO_DASHBOARD_API_URL;
+  if (envUrl) {
+    return {
+      enabled: true,
+      apiUrl: envUrl,
+      userId: process.env.SUGO_DASHBOARD_USER_ID ?? currentUsername(),
+      // 공개 SaaS 대시보드는 API 토큰이 필요하다(웹UI에서 발급→여기 붙여넣기). self-host/로컬은 생략 가능.
+      apiToken: process.env.SUGO_DASHBOARD_API_TOKEN
+    };
   }
-  return {
-    ...result2,
-    report: result2.report ? { ...result2.report, humanApprovals: void 0 } : void 0,
-    files: result2.files?.map((file) => {
-      const { path, change, diff } = file;
-      const lines = diff?.split("\n");
-      return {
-        path,
-        change,
-        ...lines ? {
-          additions: lines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length,
-          deletions: lines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length
-        } : {
-          ..."additions" in file && typeof file.additions === "number" ? { additions: file.additions } : {},
-          ..."deletions" in file && typeof file.deletions === "number" ? { deletions: file.deletions } : {}
-        }
-      };
-    })
-  };
-}
-function compactRoadmapPayload(payload) {
-  if (!payload || typeof payload !== "object" || !("nodes" in payload) || !Array.isArray(payload.nodes)) return payload;
-  return { ...payload, nodes: payload.nodes.map((node) => ({
-    ...node,
-    workResult: compactWorkResult(node.workResult, node.level !== "task"),
-    lineage: Array.isArray(node.lineage) ? node.lineage.map((entry) => ({
-      ...entry,
-      workResult: compactWorkResult(entry.workResult, true)
-    })) : node.lineage
-  })) };
-}
-function serializeRoadmapNode(node) {
-  return {
-    id: node.id,
-    title: node.title,
-    level: node.level,
-    status: node.status,
-    dependsOn: node.dependsOn,
-    parent: node.parent,
-    ref: node.ref,
-    note: node.note,
-    specPath: node.specPath,
-    workResult: node.workResult,
-    lineage: node.lineage,
-    humanBlocker: node.humanBlocker,
-    reviewRounds: node.reviewRounds,
-    runtimeAssessment: node.runtimeAssessment
-  };
-}
-function serializeRoadmapSnapshot(userId, workspaceName, nodes) {
-  return compactRoadmapPayload({ userId, workspaceName, nodes: nodes.map(serializeRoadmapNode) });
-}
-
-// src/dashboard/schemaVersion.ts
-var DASHBOARD_SYNC_SCHEMA_VERSION = 1;
-var SYNC_SCHEMA_VERSION_HEADER = "x-sugo-sync-schema-version";
-
-// src/dashboard/client.ts
-var DEFAULT_TIMEOUT_MS = 5e3;
-var MAX_ROADMAP_PAYLOAD_BYTES = 1024 * 1024;
-function classifyHttpFailure(status) {
-  return { ok: false, httpStatus: status, reason: `HTTP ${status}`, permanent: [400, 404, 405, 410, 413, 415, 422].includes(status) };
-}
-function withSchemaVersion(data) {
-  if (data === null || typeof data !== "object" || Array.isArray(data)) return data;
-  const obj = data;
-  if (obj.schemaVersion !== void 0) return obj;
-  return { ...obj, schemaVersion: DASHBOARD_SYNC_SCHEMA_VERSION };
-}
-var warnedNewerServer = false;
-function noteServerSchemaVersion(res) {
-  const raw = res.headers.get(SYNC_SCHEMA_VERSION_HEADER);
-  if (!raw) return;
-  const server = Number(raw);
-  if (!Number.isInteger(server) || server <= DASHBOARD_SYNC_SCHEMA_VERSION || warnedNewerServer) return;
-  warnedNewerServer = true;
-  console.warn(
-    `[sugo] \uB300\uC2DC\uBCF4\uB4DC sync \uACC4\uC57D\uC774 \uB354 \uCD5C\uC2E0\uC785\uB2C8\uB2E4(server=${server}, plugin=${DASHBOARD_SYNC_SCHEMA_VERSION}). \uD50C\uB7EC\uADF8\uC778 \uC5C5\uB370\uC774\uD2B8\uB97C \uAD8C\uC7A5\uD569\uB2C8\uB2E4 \u2014 \uB3D9\uAE30\uD654\uB294 \uACC4\uC18D \uC9C4\uD589\uD569\uB2C8\uB2E4.`
-  );
-}
-async function sendOnce(apiUrl, endpoint, method, data, timeoutMs, apiToken) {
-  const isRoadmap = endpoint === "/api/sync/roadmap" && method === "POST";
-  const body = JSON.stringify(withSchemaVersion(isRoadmap ? compactRoadmapPayload(data) : data));
-  if (isRoadmap && Buffer.byteLength(body, "utf8") > MAX_ROADMAP_PAYLOAD_BYTES) {
-    return { ok: false, reason: "ROADMAP_PAYLOAD_TOO_LARGE (limit 1MiB)", permanent: true };
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const headers = { "Content-Type": "application/json" };
-    if (apiToken) headers.Authorization = `Bearer ${apiToken}`;
-    const res = await fetch(`${apiUrl}${endpoint}`, {
-      method,
-      headers,
-      body,
-      signal: controller.signal
-    });
-    noteServerSchemaVersion(res);
-    return res.ok ? { ok: true } : classifyHttpFailure(res.status);
+    const raw = await readFile2(settingsFilePath(), "utf-8");
+    const parsed = JSON.parse(raw);
+    const d = parsed.dashboard;
+    if (d?.enabled && d.apiUrl) {
+      return { enabled: true, apiUrl: d.apiUrl, userId: d.userId ?? currentUsername(), apiToken: d.apiToken };
+    }
   } catch {
-    return { ok: false, reason: "network error or timeout" };
-  } finally {
-    clearTimeout(timer);
   }
+  return { enabled: false };
 }
-async function pushEvent(endpoint, method, data, timeoutMs = DEFAULT_TIMEOUT_MS) {
-  const config = await resolveDashboardConfig();
-  if (!config.enabled || !config.apiUrl) return;
-  const payload = withSchemaVersion(data);
-  const ok2 = await sendOnce(config.apiUrl, endpoint, method, payload, timeoutMs, config.apiToken);
-  if (!ok2.ok) await enqueueRetry(endpoint, method, payload, ok2);
-}
-async function drainRetryQueue() {
-  const config = await resolveDashboardConfig();
-  if (!config.enabled || !config.apiUrl) return;
-  const apiUrl = config.apiUrl;
-  const apiToken = config.apiToken;
-  await processRetryQueue((item) => sendOnce(apiUrl, item.endpoint, item.method, item.data, DEFAULT_TIMEOUT_MS, apiToken));
-}
-
-// src/dashboard/workResultFiles.ts
-import { execFile as execFile2 } from "node:child_process";
-import { promisify as promisify2 } from "node:util";
-
-// src/prRefs.ts
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-var execFileAsync = promisify(execFile);
-
-// src/dashboard/workResultFiles.ts
-var execFileAsync2 = promisify2(execFile2);
-var SENSITIVE_PATH = /(^|\/)(\.env(?:\.|$)|\.git\/|\.aws\/|\.ssh\/|credentials?(?:\.|$)|secrets?(?:\.|$)|[^/]+\.(?:pem|key|p12|pfx))|(^|\/)node_modules\//i;
-function sanitizeReviewArtifacts(files) {
-  return files.map((file) => {
-    const { path, change, content, diff, unavailableReason } = file;
-    if (SENSITIVE_PATH.test(path)) return { path, change, unavailableReason: "\uBBFC\uAC10 \uD30C\uC77C\uC740 Dashboard\uB85C \uC804\uC1A1\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4." };
-    return { path, change, ...content ? { content } : {}, ...diff ? { diff } : {}, ...unavailableReason ? { unavailableReason } : {} };
-  });
-}
-
-// src/dashboard/sync.ts
-async function syncWorkspace(ws) {
-  const config = await resolveDashboardConfig();
-  if (!config.enabled) return;
-  await pushEvent("/api/sync/workspace", "POST", {
-    userId: config.userId,
-    name: ws.name,
-    projects: ws.projects,
-    gitSyncedProjects: [],
-    createdAt: ws.created_at,
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  });
-}
-async function syncTask(workspaceName, task) {
-  const config = await resolveDashboardConfig();
-  if (!config.enabled) return;
-  await pushEvent("/api/sync/task", "POST", serializeTask(config.userId, workspaceName, task));
-}
-async function syncRoadmapSnapshot(workspaceName, nodes) {
-  const config = await resolveDashboardConfig();
-  if (!config.enabled) return;
-  await pushEvent("/api/sync/roadmap", "POST", serializeRoadmapSnapshot(config.userId, workspaceName, nodes));
-  const completed = completedReviewArtifacts(nodes);
-  await Promise.all(completed.flatMap((artifact) => artifact.files.map(
-    (file) => pushEvent("/api/sync/review-artifact", "POST", {
-      userId: config.userId,
-      workspaceName,
-      taskId: artifact.taskId,
-      sessionId: artifact.sessionId,
-      patchVersion: artifact.patchVersion,
-      ...file
-    }, 15e3)
-  )));
-}
-function completedReviewArtifacts(nodes) {
-  return nodes.flatMap((node) => {
-    const files = sanitizeReviewArtifacts(node.workResult?.files ?? []).filter((file) => file.content || file.diff || file.unavailableReason);
-    if (node.level !== "task" || files.length === 0) return [];
-    const patchVersion = node.workResult?.patchVersion ?? 0;
-    return [{ taskId: node.id, sessionId: `completed:${node.id}:v${patchVersion}`, patchVersion, files }];
-  });
-}
-async function syncCheckpoint(workspaceName, checkpoint) {
-  const config = await resolveDashboardConfig();
-  if (!config.enabled) return;
-  await pushEvent("/api/sync/checkpoint", "POST", serializeCheckpoint(config.userId, workspaceName, checkpoint));
-}
-async function syncHistory(workspaceName, workLog, _prRefs) {
-  const config = await resolveDashboardConfig();
-  if (!config.enabled) return;
-  await pushEvent("/api/sync/history", "POST", serializeHistory(config.userId, workspaceName, workLog));
-}
-async function syncSpec(workspaceName, spec) {
-  const config = await resolveDashboardConfig();
-  if (!config.enabled) return;
-  await pushEvent("/api/sync/spec", "POST", serializeSpec(config.userId, workspaceName, spec));
-}
-
-// src/work/checkpoint.ts
-import { mkdir as mkdir3, readdir, readFile as readFile3, rm } from "node:fs/promises";
-import { join as join3 } from "node:path";
 
 // node_modules/zod/v3/external.js
 var external_exports = {};
@@ -4549,6 +4217,744 @@ var readerSchema = external_exports.object({
   mcpServer: external_exports.string().trim().min(1).max(120).regex(/^[A-Za-z0-9._-]+$/)
 });
 
+// src/dashboard/retryQueue.ts
+import { mkdir as mkdir3, readFile as readFile3 } from "node:fs/promises";
+
+// src/work/storage.ts
+import { join as join3 } from "node:path";
+function workRootDir() {
+  return join3(sugoHomeDir(), ".claude", "sugo", "work");
+}
+function workspaceDir(workspace) {
+  return join3(workRootDir(), workspace);
+}
+function workspaceFilePath(workspace) {
+  return join3(workspaceDir(workspace), "workspace.json");
+}
+function tasksFilePath(workspace) {
+  return join3(workspaceDir(workspace), "tasks.json");
+}
+function tasksLockPath(workspace) {
+  return `${tasksFilePath(workspace)}.lock`;
+}
+function checkpointsDir(workspace) {
+  return join3(workspaceDir(workspace), "checkpoints");
+}
+function specsDir(workspace) {
+  return join3(workspaceDir(workspace), "specs");
+}
+function historyDir(workspace) {
+  return join3(workspaceDir(workspace), "history");
+}
+function roadmapFilePath(workspace) {
+  return join3(workspaceDir(workspace), "roadmap.json");
+}
+function roadmapLockPath(workspace) {
+  return `${roadmapFilePath(workspace)}.lock`;
+}
+function syncRetryQueuePath() {
+  return join3(workRootDir(), "sync-retry-queue.json");
+}
+function syncRetryQueueLockPath() {
+  return `${syncRetryQueuePath()}.lock`;
+}
+
+// src/dashboard/retryQueue.ts
+import { dirname as dirname2 } from "node:path";
+var MAX_RETRY_QUEUE_ITEMS = 100;
+var MAX_RETRY_ATTEMPTS = 5;
+function discard(file, item, cause) {
+  const reason = `${cause}: ${item.lastFailureReason ?? "unknown failure"}`;
+  file.discardedCount = (file.discardedCount ?? 0) + 1;
+  file.discardedReasons ??= {};
+  file.discardedReasons[reason] = (file.discardedReasons[reason] ?? 0) + 1;
+  console.warn(`[sugo] sync item discarded (${item.endpoint}): ${reason}`);
+}
+function failureFields(result2) {
+  return {
+    status: result2.permanent ? "permanent_failure" : "pending",
+    lastHttpStatus: result2.httpStatus,
+    lastFailureReason: result2.reason ?? "delivery failed",
+    lastFailureAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+async function readQueueFile() {
+  try {
+    const raw = await readFile3(syncRetryQueuePath(), "utf-8");
+    return JSON.parse(raw);
+  } catch {
+    return { items: [] };
+  }
+}
+async function writeQueueFile(file) {
+  await mkdir3(dirname2(syncRetryQueuePath()), { recursive: true });
+  await atomicWriteFile(syncRetryQueuePath(), JSON.stringify(file, null, 2));
+}
+async function enqueueRetry(endpoint, method, data, failure) {
+  await withFileLock(syncRetryQueueLockPath(), async () => {
+    const file = await readQueueFile();
+    file.items.push({ endpoint, method, data, timestamp: (/* @__PURE__ */ new Date()).toISOString(), retryCount: 0, ...failure ? failureFields(failure) : {} });
+    if (file.items.length > MAX_RETRY_QUEUE_ITEMS) {
+      const removed = file.items.splice(0, file.items.length - MAX_RETRY_QUEUE_ITEMS);
+      for (const item of removed) discard(file, item, "queue capacity exceeded");
+    }
+    await writeQueueFile(file);
+  });
+}
+async function processRetryQueue(attempt) {
+  await withFileLock(syncRetryQueueLockPath(), async () => {
+    const file = await readQueueFile();
+    const remaining = [];
+    for (const item of file.items) {
+      if (item.status === "permanent_failure") {
+        remaining.push(item);
+        continue;
+      }
+      const outcome = await attempt(item);
+      const result2 = typeof outcome === "boolean" ? { ok: outcome } : outcome;
+      if (result2.ok) continue;
+      const retried = { ...item, ...failureFields(result2), retryCount: item.retryCount + (result2.permanent ? 0 : 1) };
+      if (result2.permanent) {
+        remaining.push(retried);
+        continue;
+      }
+      if (retried.retryCount < MAX_RETRY_ATTEMPTS) remaining.push(retried);
+      else discard(file, retried, "retry attempts exhausted");
+    }
+    await writeQueueFile({ ...file, items: remaining });
+  });
+}
+
+// src/dashboard/serialize.ts
+function serializeTaskStatus(status) {
+  if (status === "idea") return "pending";
+  if (status === "dropped") return "archived";
+  return status;
+}
+function serializeTask(userId, workspaceName, task) {
+  return {
+    userId,
+    workspaceName,
+    id: task.id,
+    title: task.title,
+    project: task.project,
+    status: serializeTaskStatus(task.status),
+    priority: task.priority,
+    description: task.description,
+    summary: task.summary,
+    startedAt: task.started_at,
+    completedAt: task.completed_at
+  };
+}
+function serializeHistory(userId, workspaceName, workLog) {
+  return {
+    userId,
+    workspaceName,
+    id: workLog.id,
+    taskId: workLog.task_id,
+    taskTitle: workLog.task_title,
+    summary: workLog.summary,
+    keyDecisions: workLog.key_decisions,
+    filesChanged: workLog.files_changed,
+    completedAt: workLog.completed_at,
+    estimatedHumanHours: workLog.metrics?.estimatedHumanHours,
+    userReportedHumanHours: workLog.metrics?.userReportedHumanHours,
+    aiExecutionMinutes: workLog.metrics?.aiExecutionMinutes,
+    estimationBasis: workLog.metrics?.estimationBasis
+  };
+}
+function serializeCheckpoint(userId, workspaceName, cp2) {
+  return {
+    userId,
+    workspaceName,
+    id: cp2.id,
+    title: cp2.title,
+    category: cp2.category,
+    appliesTo: cp2.applies_to,
+    checklist: cp2.checklist,
+    checkpointDate: cp2.created_at,
+    expiresAt: cp2.expires_at
+  };
+}
+function serializeSpec(userId, workspaceName, spec) {
+  return { userId, workspaceName, id: spec.name, title: spec.name, status: "active", content: spec.content, decisionDate: spec.created_at };
+}
+function compactWorkResult(result2, summaryOnly = false) {
+  if (!result2) return void 0;
+  if (summaryOnly) {
+    const { path, startedAt, endedAt, model, summary, parentTaskId, patchVersion, seed, runtimeVerified, wiringVerified, prRefs, sourceRevision } = result2;
+    const report = result2.report ? {
+      schemaVersion: result2.report.schemaVersion,
+      kind: result2.report.kind,
+      patchVersion: result2.report.patchVersion,
+      completionGrade: result2.report.completionGrade,
+      completedAt: result2.report.completedAt,
+      bypassLabels: result2.report.bypassLabels,
+      summary: result2.report.summary,
+      verification: result2.report.verification,
+      changedFiles: [],
+      designDecisions: [],
+      knownLimitations: []
+    } : void 0;
+    return { path, startedAt, endedAt, model, summary: summary ?? result2.report?.summary, parentTaskId, patchVersion, seed, runtimeVerified, wiringVerified, prRefs, sourceRevision, report };
+  }
+  return {
+    ...result2,
+    report: result2.report ? { ...result2.report, humanApprovals: void 0 } : void 0,
+    files: result2.files?.map((file) => {
+      const { path, change, diff } = file;
+      const lines = diff?.split("\n");
+      return {
+        path,
+        change,
+        ...lines ? {
+          additions: lines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length,
+          deletions: lines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length
+        } : {
+          ..."additions" in file && typeof file.additions === "number" ? { additions: file.additions } : {},
+          ..."deletions" in file && typeof file.deletions === "number" ? { deletions: file.deletions } : {}
+        }
+      };
+    })
+  };
+}
+function compactRoadmapPayload(payload) {
+  if (!payload || typeof payload !== "object" || !("nodes" in payload) || !Array.isArray(payload.nodes)) return payload;
+  return { ...payload, nodes: payload.nodes.map((node) => ({
+    ...node,
+    workResult: compactWorkResult(node.workResult, node.level !== "task"),
+    lineage: Array.isArray(node.lineage) ? node.lineage.map((entry) => ({
+      ...entry,
+      workResult: compactWorkResult(entry.workResult, true)
+    })) : node.lineage
+  })) };
+}
+function serializeRoadmapNode(node) {
+  return {
+    id: node.id,
+    title: node.title,
+    level: node.level,
+    status: node.status,
+    dependsOn: node.dependsOn,
+    parent: node.parent,
+    ref: node.ref,
+    note: node.note,
+    specPath: node.specPath,
+    workResult: node.workResult,
+    lineage: node.lineage,
+    humanBlocker: node.humanBlocker,
+    reviewRounds: node.reviewRounds,
+    runtimeAssessment: node.runtimeAssessment
+  };
+}
+function serializeRoadmapSnapshot(userId, workspaceName, nodes) {
+  return compactRoadmapPayload({ userId, workspaceName, nodes: nodes.map(serializeRoadmapNode) });
+}
+
+// src/dashboard/schemaVersion.ts
+var DASHBOARD_SYNC_SCHEMA_VERSION = 1;
+var SYNC_SCHEMA_VERSION_HEADER = "x-sugo-sync-schema-version";
+
+// src/dashboard/client.ts
+var DEFAULT_TIMEOUT_MS = 5e3;
+var MAX_ROADMAP_PAYLOAD_BYTES = 1024 * 1024;
+function classifyHttpFailure(status) {
+  return { ok: false, httpStatus: status, reason: `HTTP ${status}`, permanent: [400, 404, 405, 410, 413, 415, 422].includes(status) };
+}
+function withSchemaVersion(data) {
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return data;
+  const obj = data;
+  if (obj.schemaVersion !== void 0) return obj;
+  return { ...obj, schemaVersion: DASHBOARD_SYNC_SCHEMA_VERSION };
+}
+var warnedNewerServer = false;
+function noteServerSchemaVersion(res) {
+  const raw = res.headers.get(SYNC_SCHEMA_VERSION_HEADER);
+  if (!raw) return;
+  const server = Number(raw);
+  if (!Number.isInteger(server) || server <= DASHBOARD_SYNC_SCHEMA_VERSION || warnedNewerServer) return;
+  warnedNewerServer = true;
+  console.warn(
+    `[sugo] \uB300\uC2DC\uBCF4\uB4DC sync \uACC4\uC57D\uC774 \uB354 \uCD5C\uC2E0\uC785\uB2C8\uB2E4(server=${server}, plugin=${DASHBOARD_SYNC_SCHEMA_VERSION}). \uD50C\uB7EC\uADF8\uC778 \uC5C5\uB370\uC774\uD2B8\uB97C \uAD8C\uC7A5\uD569\uB2C8\uB2E4 \u2014 \uB3D9\uAE30\uD654\uB294 \uACC4\uC18D \uC9C4\uD589\uD569\uB2C8\uB2E4.`
+  );
+}
+async function sendOnce(apiUrl, endpoint, method, data, timeoutMs, apiToken) {
+  const isRoadmap = endpoint === "/api/sync/roadmap" && method === "POST";
+  const body = JSON.stringify(withSchemaVersion(isRoadmap ? compactRoadmapPayload(data) : data));
+  if (isRoadmap && Buffer.byteLength(body, "utf8") > MAX_ROADMAP_PAYLOAD_BYTES) {
+    return { ok: false, reason: "ROADMAP_PAYLOAD_TOO_LARGE (limit 1MiB)", permanent: true };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (apiToken) headers.Authorization = `Bearer ${apiToken}`;
+    const res = await fetch(`${apiUrl}${endpoint}`, {
+      method,
+      headers,
+      body,
+      signal: controller.signal
+    });
+    noteServerSchemaVersion(res);
+    return res.ok ? { ok: true } : classifyHttpFailure(res.status);
+  } catch {
+    return { ok: false, reason: "network error or timeout" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function pushEvent(endpoint, method, data, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  const config = await resolveDashboardConfig();
+  if (!config.enabled || !config.apiUrl) return;
+  const payload = withSchemaVersion(data);
+  const ok2 = await sendOnce(config.apiUrl, endpoint, method, payload, timeoutMs, config.apiToken);
+  if (!ok2.ok) await enqueueRetry(endpoint, method, payload, ok2);
+}
+async function drainRetryQueue() {
+  const config = await resolveDashboardConfig();
+  if (!config.enabled || !config.apiUrl) return;
+  const apiUrl = config.apiUrl;
+  const apiToken = config.apiToken;
+  await processRetryQueue((item) => sendOnce(apiUrl, item.endpoint, item.method, item.data, DEFAULT_TIMEOUT_MS, apiToken));
+}
+
+// src/dashboard/workResultFiles.ts
+import { execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2 } from "node:util";
+
+// src/prRefs.ts
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+var execFileAsync = promisify(execFile);
+
+// src/dashboard/workResultFiles.ts
+var execFileAsync2 = promisify2(execFile2);
+var SENSITIVE_PATH = /(^|\/)(\.env(?:\.|$)|\.git\/|\.aws\/|\.ssh\/|credentials?(?:\.|$)|secrets?(?:\.|$)|[^/]+\.(?:pem|key|p12|pfx))|(^|\/)node_modules\//i;
+function sanitizeReviewArtifacts(files) {
+  return files.map((file) => {
+    const { path, change, content, diff, unavailableReason } = file;
+    if (SENSITIVE_PATH.test(path)) return { path, change, unavailableReason: "\uBBFC\uAC10 \uD30C\uC77C\uC740 Dashboard\uB85C \uC804\uC1A1\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4." };
+    return { path, change, ...content ? { content } : {}, ...diff ? { diff } : {}, ...unavailableReason ? { unavailableReason } : {} };
+  });
+}
+
+// src/dashboard/sync.ts
+async function syncWorkspace(ws) {
+  const config = await resolveDashboardConfig();
+  if (!config.enabled) return;
+  await pushEvent("/api/sync/workspace", "POST", {
+    userId: config.userId,
+    name: ws.name,
+    projects: ws.projects,
+    gitSyncedProjects: [],
+    createdAt: ws.created_at,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+}
+async function syncTask(workspaceName, task) {
+  const config = await resolveDashboardConfig();
+  if (!config.enabled) return;
+  await pushEvent("/api/sync/task", "POST", serializeTask(config.userId, workspaceName, task));
+}
+async function syncRoadmapSnapshot(workspaceName, nodes) {
+  const config = await resolveDashboardConfig();
+  if (!config.enabled) return;
+  await pushEvent("/api/sync/roadmap", "POST", serializeRoadmapSnapshot(config.userId, workspaceName, nodes));
+  const completed = completedReviewArtifacts(nodes);
+  await Promise.all(completed.flatMap((artifact) => artifact.files.map(
+    (file) => pushEvent("/api/sync/review-artifact", "POST", {
+      userId: config.userId,
+      workspaceName,
+      taskId: artifact.taskId,
+      sessionId: artifact.sessionId,
+      patchVersion: artifact.patchVersion,
+      ...file
+    }, 15e3)
+  )));
+}
+function completedReviewArtifacts(nodes) {
+  return nodes.flatMap((node) => {
+    const files = sanitizeReviewArtifacts(node.workResult?.files ?? []).filter((file) => file.content || file.diff || file.unavailableReason);
+    if (node.level !== "task" || files.length === 0) return [];
+    const patchVersion = node.workResult?.patchVersion ?? 0;
+    return [{ taskId: node.id, sessionId: `completed:${node.id}:v${patchVersion}`, patchVersion, files }];
+  });
+}
+async function syncCheckpoint(workspaceName, checkpoint) {
+  const config = await resolveDashboardConfig();
+  if (!config.enabled) return;
+  await pushEvent("/api/sync/checkpoint", "POST", serializeCheckpoint(config.userId, workspaceName, checkpoint));
+}
+async function syncHistory(workspaceName, workLog, _prRefs) {
+  const config = await resolveDashboardConfig();
+  if (!config.enabled) return;
+  await pushEvent("/api/sync/history", "POST", serializeHistory(config.userId, workspaceName, workLog));
+}
+async function syncSpec(workspaceName, spec) {
+  const config = await resolveDashboardConfig();
+  if (!config.enabled) return;
+  await pushEvent("/api/sync/spec", "POST", serializeSpec(config.userId, workspaceName, spec));
+}
+
+// src/work/roadmapReq.ts
+function requirementNodeId(taskId, requirementId) {
+  return `${taskId}::${requirementId}`;
+}
+
+// src/taskTitle.ts
+function prdHeadingTitle(prdContent) {
+  const heading = prdContent?.match(/^#\s+PRD(?:[\s-]+patch[\s-]*v\d+)?\s*(?::|[—–-])\s*(.+)$/im)?.[1]?.trim();
+  if (!heading) return null;
+  const [, patchSubject] = heading.split(/\s+[—–]\s+/, 2);
+  if (patchSubject?.trim()) return patchSubject.trim();
+  return heading.replace(/\s+\([^)]*\)\s*$/, "").trim() || null;
+}
+function taskCycleTitle(seed, fallback, prdContent) {
+  const fromPrd = prdHeadingTitle(prdContent);
+  if (fromPrd) return fromPrd;
+  const firstLine = seed?.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+  if (!firstLine) return fallback;
+  const normalized = firstLine.replace(/^#{1,6}\s*/, "").replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, "").replace(/^(?:v?\d+\s*(?:차\s*)?patch)\s*[:·-]?\s*/i, "").replace(/\s+/g, " ").trim();
+  if (!normalized) return fallback;
+  return normalized.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? normalized;
+}
+
+// src/work/roadmap.ts
+async function restoredPatchTitle(task) {
+  if (!task.patchInfo) return task.title;
+  const patchPrdPath = task.patchInfo.prdPath ?? (task.prd_ref ? join4(dirname3(task.prd_ref), `PRD-patch-v${task.patchInfo.patchVersion}.md`) : void 0);
+  const prdContent = patchPrdPath ? await readFile4(patchPrdPath, "utf8").catch(() => void 0) : void 0;
+  return task.patchInfo.title ?? taskCycleTitle(task.patchInfo.seed, task.title, prdContent);
+}
+function withStartedPatch(node, patchVersion, title, startedAt, baseWorkResultPath, baseTitle) {
+  const previousLineage = node.lineage ?? [];
+  if (previousLineage.some((entry) => entry.version === patchVersion)) {
+    return {
+      ...node,
+      lineage: previousLineage.map((entry) => {
+        if (entry.version === patchVersion) return { ...entry, title };
+        if (entry.version === 0 && baseTitle) return { ...entry, title: baseTitle };
+        return entry;
+      })
+    };
+  }
+  const baseWorkResult = node.workResult?.path ? node.workResult : baseWorkResultPath ? { path: baseWorkResultPath, parentTaskId: node.id, patchVersion: 0 } : void 0;
+  const featEntry = patchVersion > 0 && !previousLineage.some((entry) => entry.version === 0) && baseWorkResult?.path ? [{
+    version: 0,
+    completedAt: baseWorkResult.endedAt ?? baseWorkResult.startedAt ?? startedAt,
+    title: baseTitle ?? node.title,
+    summary: baseWorkResult.summary,
+    workResult: { ...baseWorkResult, patchVersion: 0 }
+  }] : [];
+  const patchEntry = { version: patchVersion, completedAt: startedAt, title };
+  return {
+    ...node,
+    lineage: [...featEntry, ...previousLineage, patchEntry].sort((a, b) => a.version - b.version)
+  };
+}
+async function readRoadmapFile(workspace) {
+  let file;
+  try {
+    const raw = await readFile4(roadmapFilePath(workspace), "utf-8");
+    file = JSON.parse(raw);
+  } catch {
+    return { nodes: [], schemaVersion: 1 };
+  }
+  if (file.nodes.some((n) => n.workResult?.path && !n.workResult.report?.bypassLabels)) {
+    const sessions = (await loadAllSessions()).filter((s) => s.state === "DONE" && s.data.linkedWorkspace === workspace);
+    for (const node of file.nodes) {
+      const result2 = node.workResult;
+      if (!result2?.path || result2.report?.bypassLabels) continue;
+      const chain = sessions.find((s) => s.data.chainInfo.workResultPath === result2.path)?.data.chainInfo;
+      if (!chain?.workResultReport || !Array.isArray(chain.bypassLabels) || result2.report && result2.report.completedAt !== chain.workResultReport.completedAt) continue;
+      result2.report = {
+        ...chain.workResultReport,
+        bypassLabels: [...chain.bypassLabels],
+        completionGrade: computeCompletionGrade(chain.bypassLabels, chain.workResultReport.patchVersion).grade
+      };
+    }
+  }
+  return file;
+}
+async function writeRoadmapFile(workspace, file) {
+  await mkdir4(workspaceDir(workspace), { recursive: true });
+  await atomicWriteFile(roadmapFilePath(workspace), JSON.stringify(file, null, 2));
+  void syncRoadmapSnapshot(workspace, file.nodes).catch(() => {
+  });
+}
+async function withRoadmap(workspace, fn) {
+  return withFileLock(roadmapLockPath(workspace), async () => {
+    const file = await readRoadmapFile(workspace);
+    return fn(file);
+  });
+}
+async function listRoadmapNodes(workspace, filter) {
+  const file = await readRoadmapFile(workspace);
+  return file.nodes.filter(
+    (n) => (!filter?.level || n.level === filter.level) && (!filter?.parent || n.parent === filter.parent)
+  );
+}
+async function reconcileRoadmapWithTasks(workspace, tasks) {
+  await withRoadmap(workspace, async (file) => {
+    const oldToNewByParent = /* @__PURE__ */ new Map();
+    for (const n of file.nodes) {
+      if (n.level !== "subtask" || !n.parent || n.id.includes("::")) continue;
+      const map = oldToNewByParent.get(n.parent) ?? /* @__PURE__ */ new Map();
+      map.set(n.id, requirementNodeId(n.parent, n.id));
+      oldToNewByParent.set(n.parent, map);
+    }
+    const migrated = file.nodes.map((node) => {
+      if (node.level !== "subtask" && node.level !== "step" || !node.parent) return { ...node };
+      const localMap = oldToNewByParent.get(node.parent) ?? /* @__PURE__ */ new Map();
+      const id = node.level === "subtask" ? localMap.get(node.id) ?? node.id : node.id;
+      const dependsOn = node.dependsOn.flatMap((dep) => {
+        if (dep.includes("::")) return [dep];
+        const local = localMap.get(dep);
+        return local ? [local] : [];
+      });
+      return { ...node, id, dependsOn };
+    });
+    const byId = new Map(migrated.map((n) => [n.id, n]));
+    for (const task of tasks) {
+      const existing = byId.get(task.id);
+      const runId = existing?.parent?.startsWith("run-") ? existing.parent : `run-${task.id}`;
+      const existingRun = byId.get(runId);
+      const specId = existingRun?.parent?.startsWith("spec-") ? existingRun.parent : `spec-${task.id}`;
+      const status = task.status === "done" ? "done" : task.status === "in_progress" ? "in_progress" : task.status === "dropped" ? "dropped" : "pending";
+      const existingSpec = byId.get(specId);
+      byId.set(specId, {
+        ...existingSpec ?? { id: specId, title: task.title, level: "spec", dependsOn: [] },
+        status,
+        specPath: existingSpec?.specPath ?? task.prd_ref
+      });
+      byId.set(runId, {
+        ...existingRun ?? { id: runId, title: task.title, level: "workstream", dependsOn: [], parent: specId },
+        status,
+        parent: specId,
+        specPath: task.prd_ref
+      });
+      const nextTask = {
+        ...existing ?? { id: task.id, title: task.title, level: "task", dependsOn: [], ref: task.id },
+        title: task.title,
+        level: "task",
+        // Task 파일은 사람의 답변을 알지 못한다. 명시적인 humanBlocker가 남아 있는 동안
+        // 주기적 reconcile이 blocked를 in_progress로 되돌리면 Dashboard 결정 저장도 막힌다.
+        status: existing?.humanBlocker ? "blocked" : status,
+        parent: existing?.parent?.startsWith("run-") ? existing.parent : runId,
+        specPath: task.prd_ref
+      };
+      byId.set(task.id, task.patchInfo?.patchVersion ? withStartedPatch(
+        nextTask,
+        task.patchInfo.patchVersion,
+        await restoredPatchTitle(task),
+        task.started_at ?? task.created_at,
+        task.patchInfo.baseWorkResultPath,
+        task.title
+      ) : nextTask);
+      if (status === "done") {
+        for (const [id, child] of byId) {
+          if (child.parent === task.id) byId.set(id, { ...child, status: "done" });
+        }
+      }
+    }
+    const runsBySpec = /* @__PURE__ */ new Map();
+    for (const node of byId.values()) {
+      if (node.level !== "workstream" || !node.parent) continue;
+      const statuses = runsBySpec.get(node.parent) ?? [];
+      statuses.push(node.status);
+      runsBySpec.set(node.parent, statuses);
+    }
+    for (const [id, statuses] of runsBySpec) {
+      const spec = byId.get(id);
+      if (spec?.level !== "spec" || statuses.length < 2) continue;
+      const status = statuses.includes("in_progress") ? "in_progress" : statuses.includes("blocked") ? "blocked" : statuses.includes("pending") ? "pending" : statuses.includes("done") ? "done" : "dropped";
+      byId.set(id, { ...spec, status });
+    }
+    await writeRoadmapFile(workspace, { ...file, nodes: [...byId.values()] });
+  });
+}
+async function getRoadmapNode(workspace, id) {
+  const file = await readRoadmapFile(workspace);
+  return file.nodes.find((n) => n.id === id) ?? null;
+}
+async function recordRoadmapWorkResult(workspace, taskId, workResult, lineageEntry) {
+  await withRoadmap(workspace, async (file) => {
+    const task = file.nodes.find((node) => node.id === taskId && node.level === "task");
+    if (!task) return;
+    const requirements = file.nodes.filter((node) => node.parent === task.id && (node.level === "subtask" || node.level === "step")).map((node) => ({ id: node.id, title: node.title, status: node.status }));
+    const completedEntry = { ...lineageEntry, requirements, workResult };
+    const targetIds = /* @__PURE__ */ new Set([task.id, ...task.parent ? [task.parent] : []]);
+    const nodes = file.nodes.map((node) => {
+      if (!targetIds.has(node.id)) return node;
+      if (node.id !== task.id) return { ...node, workResult };
+      const previousLineage = node.lineage ?? [];
+      const legacyFeatEntry = completedEntry.version > 0 && !previousLineage.some((entry) => entry.version === 0) && node.workResult?.path ? [{
+        version: 0,
+        completedAt: node.workResult.endedAt ?? node.workResult.startedAt ?? completedEntry.completedAt,
+        title: node.title,
+        summary: node.workResult.summary,
+        workResult: { ...node.workResult, patchVersion: 0 }
+      }] : [];
+      const lineage = [...legacyFeatEntry, ...previousLineage.filter((entry) => entry.version !== completedEntry.version), completedEntry].sort((a, b) => a.version - b.version);
+      return { ...node, workResult, lineage };
+    });
+    await writeRoadmapFile(workspace, { ...file, nodes });
+  });
+}
+async function backfillLegacyRoadmapWorkResults(workspace, tasks) {
+  let count = 0;
+  for (const task of tasks) {
+    if (task.status !== "done" || !task.prd_ref) continue;
+    const node = await getRoadmapNode(workspace, task.id);
+    if (!node || node.workResult?.path) continue;
+    const prdExists = await readFile4(task.prd_ref, "utf8").then(() => true).catch(() => false);
+    if (!prdExists) continue;
+    const featureDir = dirname3(task.prd_ref);
+    const workResultPath = join4(featureDir, "work-result.md");
+    const summary = task.summary?.trim() || task.title;
+    const existing = await readFile4(workResultPath, "utf8").catch(() => null);
+    if (existing === null) {
+      await atomicWriteFile(
+        workResultPath,
+        `${summary}
+
+> \uAE30\uC874 \uC644\uB8CC \uC774\uB825\uC5D0\uC11C \uBCF5\uC6D0\uD55C work-result\uC785\uB2C8\uB2E4. \uC815\uC2DD Sugo commit \uAC8C\uC774\uD2B8 \uC99D\uAC70\uB294 \uD3EC\uD568\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
+`
+      );
+    }
+    await recordRoadmapWorkResult(
+      workspace,
+      task.id,
+      {
+        path: workResultPath,
+        startedAt: task.started_at,
+        endedAt: task.completed_at,
+        summary,
+        parentTaskId: task.id,
+        patchVersion: 0
+      },
+      {
+        version: 0,
+        completedAt: task.completed_at ?? task.created_at,
+        title: task.title,
+        summary
+      }
+    );
+    count += 1;
+  }
+  return count;
+}
+async function replaceTaskRequirements(workspace, taskId, requirements) {
+  await withRoadmap(workspace, async (file) => {
+    const keep = file.nodes.filter(
+      (node) => !(node.parent === taskId && (node.level === "subtask" || node.level === "step"))
+    );
+    const ids = new Set(requirements.map((node) => node.id));
+    await writeRoadmapFile(workspace, {
+      ...file,
+      nodes: [...keep.filter((node) => !ids.has(node.id)), ...requirements]
+    });
+  });
+}
+async function cancelRoadmapTask(workspace, taskId, patchVersion) {
+  await withRoadmap(workspace, async (file) => {
+    const task = file.nodes.find((node) => node.id === taskId && node.level === "task");
+    if (!task) return;
+    delete task.humanBlocker;
+    if (patchVersion !== void 0) {
+      task.lineage = task.lineage?.filter((entry) => entry.version !== patchVersion || entry.workResult);
+    }
+    const isRequirement = (node) => node.parent === taskId && (node.level === "subtask" || node.level === "step");
+    const nodes = patchVersion === void 0 ? file.nodes.map((node) => isRequirement(node) ? { ...node, status: "dropped" } : node) : file.nodes.filter((node) => !isRequirement(node));
+    await writeRoadmapFile(workspace, { ...file, nodes });
+  });
+}
+
+// src/work/task.ts
+import { mkdir as mkdir5, readFile as readFile5 } from "node:fs/promises";
+async function readTasksFile(workspace) {
+  try {
+    const raw = await readFile5(tasksFilePath(workspace), "utf-8");
+    return JSON.parse(raw);
+  } catch {
+    return { tasks: [], last_updated: (/* @__PURE__ */ new Date()).toISOString(), schemaVersion: 1 };
+  }
+}
+async function writeTasksFile(workspace, file) {
+  await mkdir5(workspaceDir(workspace), { recursive: true });
+  await atomicWriteFile(tasksFilePath(workspace), JSON.stringify(file, null, 2));
+}
+async function updateTask(workspace, taskId, params) {
+  return withFileLock(tasksLockPath(workspace), async () => {
+    const file = await readTasksFile(workspace);
+    const task = file.tasks.find((t) => t.id === taskId);
+    if (!task) return null;
+    if (params.status) task.status = params.status;
+    if (params.summary !== void 0) task.summary = params.summary;
+    if (params.log_id !== void 0) task.log_id = params.log_id;
+    if (params.completed_at !== void 0) task.completed_at = params.completed_at;
+    else if (params.status === "done" && !task.completed_at) task.completed_at = (/* @__PURE__ */ new Date()).toISOString();
+    if (params.patchInfo === null) delete task.patchInfo;
+    else if (params.patchInfo !== void 0) task.patchInfo = params.patchInfo;
+    file.last_updated = (/* @__PURE__ */ new Date()).toISOString();
+    await writeTasksFile(workspace, file);
+    void syncTask(workspace, task);
+    return task;
+  });
+}
+async function listTasks(workspace, filter) {
+  const file = await readTasksFile(workspace);
+  return file.tasks.filter(
+    (t) => (!filter?.project || t.project === filter.project) && (!filter?.status || t.status === filter.status)
+  );
+}
+async function getTask(workspace, taskId) {
+  const file = await readTasksFile(workspace);
+  return file.tasks.find((t) => t.id === taskId) ?? null;
+}
+
+// src/work/cancelledRun.ts
+async function reconcileCancelledRun(session) {
+  const { linkedWorkspace: workspace, linkedTaskId: taskId, patch } = session.data;
+  if (!session.cancelledAt || session.state === "DONE" || !workspace || !taskId) return false;
+  const task = await getTask(workspace, taskId);
+  const node = await getRoadmapNode(workspace, taskId);
+  if (task?.status !== "in_progress") return false;
+  if (task.patchInfo?.patchVersion !== patch?.version && !(patch && !task.patchInfo && !node?.workResult)) return false;
+  if (patch && node?.lineage?.some((entry) => entry.version === patch.version && entry.workResult)) return false;
+  const previous = patch ? node?.lineage?.filter((entry) => entry.version < patch.version && entry.workResult).at(-1) : void 0;
+  const legacyResult = patch && node?.workResult?.path === patch.baseWorkResultPath;
+  await cancelRoadmapTask(workspace, taskId, patch?.version);
+  await updateTask(workspace, taskId, { status: previous || legacyResult ? "done" : "dropped", patchInfo: null });
+  await reconcileRoadmapWithTasks(workspace, await listTasks(workspace));
+  if (previous?.requirements?.length) {
+    await replaceTaskRequirements(workspace, taskId, previous.requirements.map((requirement) => ({
+      ...requirement,
+      level: "subtask",
+      parent: taskId,
+      dependsOn: []
+    })));
+  }
+  return true;
+}
+async function reconcileLatestCancelledRuns(sessions) {
+  const latest = /* @__PURE__ */ new Map();
+  for (const session of sessions) {
+    if (!session.data.linkedWorkspace || !session.data.linkedTaskId) continue;
+    const key = JSON.stringify([session.data.linkedWorkspace, session.data.linkedTaskId]);
+    const previous = latest.get(key);
+    if (!previous || session.startedAt > previous.startedAt) latest.set(key, session);
+  }
+  for (const session of latest.values()) await reconcileCancelledRun(session);
+}
+
+// src/dashboard/syncAll.ts
+import { readFile as readFile10 } from "node:fs/promises";
+
+// src/work/checkpoint.ts
+import { mkdir as mkdir6, readdir as readdir2, readFile as readFile6, rm } from "node:fs/promises";
+import { join as join5 } from "node:path";
+
 // node_modules/js-yaml/dist/js-yaml.mjs
 var NOT_RESOLVED = Symbol("NOT_RESOLVED");
 var MERGE_KEY = Symbol("MERGE_KEY");
@@ -6791,7 +7197,7 @@ async function listCheckpointFiles(workspace) {
   const dir = checkpointsDir(workspace);
   let names;
   try {
-    names = await readdir(dir);
+    names = await readdir2(dir);
   } catch {
     return [];
   }
@@ -6799,7 +7205,7 @@ async function listCheckpointFiles(workspace) {
   for (const name of names) {
     if (!name.endsWith(".md")) continue;
     try {
-      const raw = await readFile3(join3(dir, name), "utf-8");
+      const raw = await readFile6(join5(dir, name), "utf-8");
       const { meta } = parseFrontmatter(raw);
       result2.push({ filename: name, checkpoint: meta });
     } catch {
@@ -6810,13 +7216,13 @@ async function listCheckpointFiles(workspace) {
 }
 
 // src/work/history.ts
-import { mkdir as mkdir4, readdir as readdir2, readFile as readFile4 } from "node:fs/promises";
-import { join as join4 } from "node:path";
+import { mkdir as mkdir7, readdir as readdir3, readFile as readFile7 } from "node:fs/promises";
+import { join as join6 } from "node:path";
 async function listWorkLogs(workspace) {
   const dir = historyDir(workspace);
   let entries;
   try {
-    entries = await readdir2(dir);
+    entries = await readdir3(dir);
   } catch {
     return [];
   }
@@ -6824,7 +7230,7 @@ async function listWorkLogs(workspace) {
   for (const name of entries) {
     if (!name.endsWith(".json")) continue;
     try {
-      const raw = await readFile4(join4(dir, name), "utf-8");
+      const raw = await readFile7(join6(dir, name), "utf-8");
       logs.push(JSON.parse(raw));
     } catch {
       continue;
@@ -6833,308 +7239,8 @@ async function listWorkLogs(workspace) {
   return logs.sort((a, b) => a.completed_at.localeCompare(b.completed_at));
 }
 
-// src/labelGuard.ts
-function labelId(label) {
-  return JSON.stringify([label.kind, label.reason, label.patchVersion, label.recordedAt, label.implementationCycle ?? 0]);
-}
-function isLabelStillInScope(labelPatchVersion, currentPatchVersion) {
-  return labelPatchVersion === currentPatchVersion;
-}
-function collectBypassLabels(labels, currentPatchVersion) {
-  return labels.filter((l) => isLabelStillInScope(l.patchVersion, currentPatchVersion));
-}
-function computeCompletionGrade(labels, currentPatchVersion, approvals = []) {
-  const inScope = collectBypassLabels(labels, currentPatchVersion).filter((l) => !(l.kind === "evidenceResnapshot" && l.supersededAt && (l.supersededByCycle ?? 0) > (l.implementationCycle ?? 0)));
-  const approved = /* @__PURE__ */ new Map();
-  for (const event of approvals) approved.set(event.labelId, event);
-  const allApproved = inScope.every((l) => {
-    const event = approved.get(labelId(l));
-    return event?.action === "approve" && event.reason.trim() && event.userId && event.kind === l.kind && event.originalReason === l.reason;
-  });
-  return { grade: inScope.length === 0 ? "verified" : allApproved ? "verified_by_human" : "unverified", bypassLabels: inScope };
-}
-
-// src/session.ts
-import { mkdir as mkdir5, readdir as readdir3, readFile as readFile5 } from "node:fs/promises";
-import { join as join5 } from "node:path";
-function sessionsDir() {
-  return join5(sugoHomeDir(), ".claude", "sugo", "sessions");
-}
-async function loadAllSessions() {
-  let entries;
-  try {
-    entries = await readdir3(sessionsDir());
-  } catch {
-    return [];
-  }
-  const sessions = [];
-  for (const name of entries) {
-    if (!name.endsWith(".json")) continue;
-    try {
-      const raw = await readFile5(join5(sessionsDir(), name), "utf-8");
-      sessions.push(JSON.parse(raw));
-    } catch {
-      continue;
-    }
-  }
-  return sessions;
-}
-
-// src/work/roadmap.ts
-import { mkdir as mkdir6, readFile as readFile6 } from "node:fs/promises";
-import { dirname as dirname3, join as join6 } from "node:path";
-
-// src/work/roadmapReq.ts
-function requirementNodeId(taskId, requirementId) {
-  return `${taskId}::${requirementId}`;
-}
-
-// src/taskTitle.ts
-function prdHeadingTitle(prdContent) {
-  const heading = prdContent?.match(/^#\s+PRD(?:[\s-]+patch[\s-]*v\d+)?\s*(?::|[—–-])\s*(.+)$/im)?.[1]?.trim();
-  if (!heading) return null;
-  const [, patchSubject] = heading.split(/\s+[—–]\s+/, 2);
-  if (patchSubject?.trim()) return patchSubject.trim();
-  return heading.replace(/\s+\([^)]*\)\s*$/, "").trim() || null;
-}
-function taskCycleTitle(seed, fallback, prdContent) {
-  const fromPrd = prdHeadingTitle(prdContent);
-  if (fromPrd) return fromPrd;
-  const firstLine = seed?.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
-  if (!firstLine) return fallback;
-  const normalized = firstLine.replace(/^#{1,6}\s*/, "").replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, "").replace(/^(?:v?\d+\s*(?:차\s*)?patch)\s*[:·-]?\s*/i, "").replace(/\s+/g, " ").trim();
-  if (!normalized) return fallback;
-  return normalized.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? normalized;
-}
-
-// src/work/roadmap.ts
-async function restoredPatchTitle(task) {
-  if (!task.patchInfo) return task.title;
-  const patchPrdPath = task.patchInfo.prdPath ?? (task.prd_ref ? join6(dirname3(task.prd_ref), `PRD-patch-v${task.patchInfo.patchVersion}.md`) : void 0);
-  const prdContent = patchPrdPath ? await readFile6(patchPrdPath, "utf8").catch(() => void 0) : void 0;
-  return task.patchInfo.title ?? taskCycleTitle(task.patchInfo.seed, task.title, prdContent);
-}
-function withStartedPatch(node, patchVersion, title, startedAt, baseWorkResultPath, baseTitle) {
-  const previousLineage = node.lineage ?? [];
-  if (previousLineage.some((entry) => entry.version === patchVersion)) {
-    return {
-      ...node,
-      lineage: previousLineage.map((entry) => {
-        if (entry.version === patchVersion) return { ...entry, title };
-        if (entry.version === 0 && baseTitle) return { ...entry, title: baseTitle };
-        return entry;
-      })
-    };
-  }
-  const baseWorkResult = node.workResult?.path ? node.workResult : baseWorkResultPath ? { path: baseWorkResultPath, parentTaskId: node.id, patchVersion: 0 } : void 0;
-  const featEntry = patchVersion > 0 && !previousLineage.some((entry) => entry.version === 0) && baseWorkResult?.path ? [{
-    version: 0,
-    completedAt: baseWorkResult.endedAt ?? baseWorkResult.startedAt ?? startedAt,
-    title: baseTitle ?? node.title,
-    summary: baseWorkResult.summary,
-    workResult: { ...baseWorkResult, patchVersion: 0 }
-  }] : [];
-  const patchEntry = { version: patchVersion, completedAt: startedAt, title };
-  return {
-    ...node,
-    lineage: [...featEntry, ...previousLineage, patchEntry].sort((a, b) => a.version - b.version)
-  };
-}
-async function readRoadmapFile(workspace) {
-  let file;
-  try {
-    const raw = await readFile6(roadmapFilePath(workspace), "utf-8");
-    file = JSON.parse(raw);
-  } catch {
-    return { nodes: [], schemaVersion: 1 };
-  }
-  if (file.nodes.some((n) => n.workResult?.path && !n.workResult.report?.bypassLabels)) {
-    const sessions = (await loadAllSessions()).filter((s) => s.state === "DONE" && s.data.linkedWorkspace === workspace);
-    for (const node of file.nodes) {
-      const result2 = node.workResult;
-      if (!result2?.path || result2.report?.bypassLabels) continue;
-      const chain = sessions.find((s) => s.data.chainInfo.workResultPath === result2.path)?.data.chainInfo;
-      if (!chain?.workResultReport || !Array.isArray(chain.bypassLabels) || result2.report && result2.report.completedAt !== chain.workResultReport.completedAt) continue;
-      result2.report = {
-        ...chain.workResultReport,
-        bypassLabels: [...chain.bypassLabels],
-        completionGrade: computeCompletionGrade(chain.bypassLabels, chain.workResultReport.patchVersion).grade
-      };
-    }
-  }
-  return file;
-}
-async function writeRoadmapFile(workspace, file) {
-  await mkdir6(workspaceDir(workspace), { recursive: true });
-  await atomicWriteFile(roadmapFilePath(workspace), JSON.stringify(file, null, 2));
-  void syncRoadmapSnapshot(workspace, file.nodes).catch(() => {
-  });
-}
-async function withRoadmap(workspace, fn) {
-  return withFileLock(roadmapLockPath(workspace), async () => {
-    const file = await readRoadmapFile(workspace);
-    return fn(file);
-  });
-}
-async function listRoadmapNodes(workspace, filter) {
-  const file = await readRoadmapFile(workspace);
-  return file.nodes.filter(
-    (n) => (!filter?.level || n.level === filter.level) && (!filter?.parent || n.parent === filter.parent)
-  );
-}
-async function reconcileRoadmapWithTasks(workspace, tasks) {
-  await withRoadmap(workspace, async (file) => {
-    const oldToNewByParent = /* @__PURE__ */ new Map();
-    for (const n of file.nodes) {
-      if (n.level !== "subtask" || !n.parent || n.id.includes("::")) continue;
-      const map = oldToNewByParent.get(n.parent) ?? /* @__PURE__ */ new Map();
-      map.set(n.id, requirementNodeId(n.parent, n.id));
-      oldToNewByParent.set(n.parent, map);
-    }
-    const migrated = file.nodes.map((node) => {
-      if (node.level !== "subtask" && node.level !== "step" || !node.parent) return { ...node };
-      const localMap = oldToNewByParent.get(node.parent) ?? /* @__PURE__ */ new Map();
-      const id = node.level === "subtask" ? localMap.get(node.id) ?? node.id : node.id;
-      const dependsOn = node.dependsOn.flatMap((dep) => {
-        if (dep.includes("::")) return [dep];
-        const local = localMap.get(dep);
-        return local ? [local] : [];
-      });
-      return { ...node, id, dependsOn };
-    });
-    const byId = new Map(migrated.map((n) => [n.id, n]));
-    for (const task of tasks) {
-      const existing = byId.get(task.id);
-      const runId = existing?.parent?.startsWith("run-") ? existing.parent : `run-${task.id}`;
-      const existingRun = byId.get(runId);
-      const specId = existingRun?.parent?.startsWith("spec-") ? existingRun.parent : `spec-${task.id}`;
-      const status = task.status === "done" ? "done" : task.status === "in_progress" ? "in_progress" : task.status === "dropped" ? "dropped" : "pending";
-      const existingSpec = byId.get(specId);
-      byId.set(specId, {
-        ...existingSpec ?? { id: specId, title: task.title, level: "spec", dependsOn: [] },
-        status,
-        specPath: existingSpec?.specPath ?? task.prd_ref
-      });
-      byId.set(runId, {
-        ...existingRun ?? { id: runId, title: task.title, level: "workstream", dependsOn: [], parent: specId },
-        status,
-        parent: specId,
-        specPath: task.prd_ref
-      });
-      const nextTask = {
-        ...existing ?? { id: task.id, title: task.title, level: "task", dependsOn: [], ref: task.id },
-        title: task.title,
-        level: "task",
-        // Task 파일은 사람의 답변을 알지 못한다. 명시적인 humanBlocker가 남아 있는 동안
-        // 주기적 reconcile이 blocked를 in_progress로 되돌리면 Dashboard 결정 저장도 막힌다.
-        status: existing?.humanBlocker ? "blocked" : status,
-        parent: existing?.parent?.startsWith("run-") ? existing.parent : runId,
-        specPath: task.prd_ref
-      };
-      byId.set(task.id, task.patchInfo?.patchVersion ? withStartedPatch(
-        nextTask,
-        task.patchInfo.patchVersion,
-        await restoredPatchTitle(task),
-        task.started_at ?? task.created_at,
-        task.patchInfo.baseWorkResultPath,
-        task.title
-      ) : nextTask);
-      if (status === "done") {
-        for (const [id, child] of byId) {
-          if (child.parent === task.id) byId.set(id, { ...child, status: "done" });
-        }
-      }
-    }
-    const runsBySpec = /* @__PURE__ */ new Map();
-    for (const node of byId.values()) {
-      if (node.level !== "workstream" || !node.parent) continue;
-      const statuses = runsBySpec.get(node.parent) ?? [];
-      statuses.push(node.status);
-      runsBySpec.set(node.parent, statuses);
-    }
-    for (const [id, statuses] of runsBySpec) {
-      const spec = byId.get(id);
-      if (spec?.level !== "spec" || statuses.length < 2) continue;
-      const status = statuses.includes("in_progress") ? "in_progress" : statuses.includes("blocked") ? "blocked" : statuses.includes("pending") ? "pending" : statuses.includes("done") ? "done" : "dropped";
-      byId.set(id, { ...spec, status });
-    }
-    await writeRoadmapFile(workspace, { ...file, nodes: [...byId.values()] });
-  });
-}
-async function getRoadmapNode(workspace, id) {
-  const file = await readRoadmapFile(workspace);
-  return file.nodes.find((n) => n.id === id) ?? null;
-}
-async function recordRoadmapWorkResult(workspace, taskId, workResult, lineageEntry) {
-  await withRoadmap(workspace, async (file) => {
-    const task = file.nodes.find((node) => node.id === taskId && node.level === "task");
-    if (!task) return;
-    const requirements = file.nodes.filter((node) => node.parent === task.id && (node.level === "subtask" || node.level === "step")).map((node) => ({ id: node.id, title: node.title, status: node.status }));
-    const completedEntry = { ...lineageEntry, requirements, workResult };
-    const targetIds = /* @__PURE__ */ new Set([task.id, ...task.parent ? [task.parent] : []]);
-    const nodes = file.nodes.map((node) => {
-      if (!targetIds.has(node.id)) return node;
-      if (node.id !== task.id) return { ...node, workResult };
-      const previousLineage = node.lineage ?? [];
-      const legacyFeatEntry = completedEntry.version > 0 && !previousLineage.some((entry) => entry.version === 0) && node.workResult?.path ? [{
-        version: 0,
-        completedAt: node.workResult.endedAt ?? node.workResult.startedAt ?? completedEntry.completedAt,
-        title: node.title,
-        summary: node.workResult.summary,
-        workResult: { ...node.workResult, patchVersion: 0 }
-      }] : [];
-      const lineage = [...legacyFeatEntry, ...previousLineage.filter((entry) => entry.version !== completedEntry.version), completedEntry].sort((a, b) => a.version - b.version);
-      return { ...node, workResult, lineage };
-    });
-    await writeRoadmapFile(workspace, { ...file, nodes });
-  });
-}
-async function backfillLegacyRoadmapWorkResults(workspace, tasks) {
-  let count = 0;
-  for (const task of tasks) {
-    if (task.status !== "done" || !task.prd_ref) continue;
-    const node = await getRoadmapNode(workspace, task.id);
-    if (!node || node.workResult?.path) continue;
-    const prdExists = await readFile6(task.prd_ref, "utf8").then(() => true).catch(() => false);
-    if (!prdExists) continue;
-    const featureDir = dirname3(task.prd_ref);
-    const workResultPath = join6(featureDir, "work-result.md");
-    const summary = task.summary?.trim() || task.title;
-    const existing = await readFile6(workResultPath, "utf8").catch(() => null);
-    if (existing === null) {
-      await atomicWriteFile(
-        workResultPath,
-        `${summary}
-
-> \uAE30\uC874 \uC644\uB8CC \uC774\uB825\uC5D0\uC11C \uBCF5\uC6D0\uD55C work-result\uC785\uB2C8\uB2E4. \uC815\uC2DD Sugo commit \uAC8C\uC774\uD2B8 \uC99D\uAC70\uB294 \uD3EC\uD568\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
-`
-      );
-    }
-    await recordRoadmapWorkResult(
-      workspace,
-      task.id,
-      {
-        path: workResultPath,
-        startedAt: task.started_at,
-        endedAt: task.completed_at,
-        summary,
-        parentTaskId: task.id,
-        patchVersion: 0
-      },
-      {
-        version: 0,
-        completedAt: task.completed_at ?? task.created_at,
-        title: task.title,
-        summary
-      }
-    );
-    count += 1;
-  }
-  return count;
-}
-
 // src/work/spec.ts
-import { mkdir as mkdir7, readdir as readdir4, readFile as readFile7 } from "node:fs/promises";
+import { mkdir as mkdir8, readdir as readdir4, readFile as readFile8 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 function parseSpecFile(raw) {
   const { meta, body } = parseFrontmatter(raw);
@@ -7158,30 +7264,13 @@ async function listSpecs(workspace) {
   for (const name of entries) {
     if (!name.endsWith(".md")) continue;
     try {
-      const raw = await readFile7(join7(dir, name), "utf-8");
+      const raw = await readFile8(join7(dir, name), "utf-8");
       specs.push(parseSpecFile(raw));
     } catch {
       continue;
     }
   }
   return specs;
-}
-
-// src/work/task.ts
-import { mkdir as mkdir8, readFile as readFile8 } from "node:fs/promises";
-async function readTasksFile(workspace) {
-  try {
-    const raw = await readFile8(tasksFilePath(workspace), "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return { tasks: [], last_updated: (/* @__PURE__ */ new Date()).toISOString(), schemaVersion: 1 };
-  }
-}
-async function listTasks(workspace, filter) {
-  const file = await readTasksFile(workspace);
-  return file.tasks.filter(
-    (t) => (!filter?.project || t.project === filter.project) && (!filter?.status || t.status === filter.status)
-  );
 }
 
 // src/work/workspace.ts
@@ -7222,6 +7311,7 @@ async function syncAllWorkspaceData() {
     historyCount: 0,
     specCount: 0
   };
+  await reconcileLatestCancelledRuns(await loadAllSessions());
   const workspaces = await listWorkspaces();
   result2.workspaceCount = workspaces.length;
   for (const workspace of workspaces) {

@@ -1,3 +1,5 @@
+import { loadAllSessions } from "../session.js";
+import { reconcileLatestCancelledRuns } from "../work/cancelledRun.js";
 import { readFile } from "node:fs/promises";
 import { drainRetryQueue } from "./client.js";
 import {
@@ -41,6 +43,7 @@ export async function syncAllWorkspaceData(): Promise<FullSyncResult> {
     specCount: 0,
   };
 
+  await reconcileLatestCancelledRuns(await loadAllSessions());
   const workspaces = await listWorkspaces();
   result.workspaceCount = workspaces.length;
   for (const workspace of workspaces) {

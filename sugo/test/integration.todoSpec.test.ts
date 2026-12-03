@@ -1,3 +1,4 @@
+import { runGit } from "../src/prRefs.js";
 import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -115,7 +116,7 @@ describe("commit 직전 — TODO-SPEC 동기화 게이트(COMMIT_PENDING으로 �
       updatedAt: new Date().toISOString(),
       data: {
         mode: "plan",
-        chainInfo: { changedFiles: [], analyzeAttempts: 1, analyzePassed: true, testPassedState: "pass", reviewPassed: true, autoLoopRetryCount: 0 },
+        chainInfo: { workResultBaseline: { commit: (await runGit(["rev-parse", "HEAD"], repo))!, preexistingPaths: [] }, changedFiles: [], analyzeAttempts: 1, analyzePassed: true, testPassedState: "pass", reviewPassed: true, autoLoopRetryCount: 0 },
         todoSpec: { featureName: "abc", path: join(repo, "sugo", "docs", "feature", "abc", "TODO-SPEC.md"), snapshotAtStart },
       },
     } as PlanSession;
@@ -150,6 +151,8 @@ describe("commit 직전 — TODO-SPEC 동기화 게이트(COMMIT_PENDING으로 �
     writeFileSync(join(repo, "sugo", "docs", "feature", "abc", "TODO-SPEC.md"), after);
 
     const id = await seedAtCommitPending(before);
+    await git(["add", "."]);
+    await git(["-c", "user.email=t@t.com", "-c", "user.name=t", "commit", "-q", "-m", "record todo evidence"]);
     const r = parse(await handleSugoPlan({ action: "commit", sessionId: id }));
     expect(r.ok).toBe(true);
     expect(r.state).toBe("DONE");
@@ -162,6 +165,8 @@ describe("commit 직전 — TODO-SPEC 동기화 게이트(COMMIT_PENDING으로 �
     writeFileSync(join(repo, "sugo", "docs", "feature", "abc", "TODO-SPEC.md"), before);
 
     const id = await seedAtCommitPending(before);
+    await git(["add", "."]);
+    await git(["-c", "user.email=t@t.com", "-c", "user.name=t", "commit", "-q", "-m", "record todo evidence"]);
     const r = parse(await handleSugoPlan({ action: "commit", sessionId: id, todoSpecSyncReason: "긴급 핫픽스, TODO-SPEC과 무관" }));
     expect(r.ok).toBe(true);
     const session = await loadSession(id);
@@ -177,6 +182,8 @@ describe("commit 직전 — TODO-SPEC 동기화 게이트(COMMIT_PENDING으로 �
     writeFileSync(join(repo, "sugo", "docs", "feature", "abc", "TODO-SPEC.md"), after);
 
     const id = await seedAtCommitPending(before);
+    await git(["add", "."]);
+    await git(["-c", "user.email=t@t.com", "-c", "user.name=t", "commit", "-q", "-m", "record todo evidence"]);
     await handleSugoPlan({ action: "commit", sessionId: id, todoSpecSyncReason: "불필요한 사유" });
     const session = await loadSession(id);
     const labels = session.data.chainInfo.bypassLabels ?? [];
@@ -191,7 +198,7 @@ describe("commit 직전 — TODO-SPEC 동기화 게이트(COMMIT_PENDING으로 �
       data: { mode: "plan", chainInfo: { changedFiles: [], analyzeAttempts: 1, analyzePassed: true, testPassedState: "pass", reviewPassed: true, autoLoopRetryCount: 0 } },
     } as PlanSession);
     const r = parse(await handleSugoPlan({ action: "commit", sessionId: id }));
-    expect(r.ok).toBe(true);
+    expect(r.errorCode).toBe("GIT_COMMIT_BASELINE_REQUIRED");
   });
 });
 
