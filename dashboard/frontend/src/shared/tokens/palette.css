@@ -1,0 +1,28 @@
+/* Raw Console colors. Shared UI uses roles from colors.css. */
+:root {
+  --palette-cyan-500: #00b4d8;
+  --palette-cyan-600: #0891b2;
+  --palette-violet-500: #8b5cf6;
+  --palette-amber-500: #f59e0b;
+  --palette-ink-950: #040711;
+  --palette-ink-900: #0b111d;
+  --palette-ink-750: #141c2b;
+  --palette-slate-800: #1e293b;
+  --palette-slate-200: #e2e8f0;
+  --palette-slate-400: #94a3b8;
+  --palette-slate-100: #f1f5f9;
+  --palette-slate-450: #7f8ea3;
+  --palette-ink-925: #070b14;
+  --palette-ink-800: #101827;
+  --palette-ink-700: #152033;
+  --palette-cyan-500-alpha-12: rgba(0, 180, 216, 0.12);
+  --palette-cyan-300: #67e8f9;
+  --palette-emerald-400: #34d399;
+  --palette-blue-400: #60a5fa;
+  --palette-amber-400: #fbbf24;
+  --palette-rose-400: #fb7185;
+  --palette-cyan-400: #22d3ee;
+  --palette-sky-300: #7dd3fc;
+  --palette-violet-400: #a78bfa;
+  --palette-emerald-500: #10b981;
+}

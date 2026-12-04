@@ -1,4 +1,4 @@
-/** Names shown by the foundations catalog. CSS in styles/tokens.css remains the value source of truth. */
+/** Names shown by the foundations catalog. CSS under shared/tokens owns the values. */
 export const COLOR_TOKENS = [
   { group: "Brand", names: ["--color-primary", "--color-secondary", "--color-accent"] },
   { group: "Text", names: ["--color-text-bright", "--color-text", "--color-text-muted", "--color-text-dim"] },

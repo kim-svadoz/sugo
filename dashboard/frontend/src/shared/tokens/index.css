@@ -1,14 +1,7 @@
-/*
- * Sugo Console design tokens.
- *
- * Layer 1: raw scales (--ds-*)
- * Layer 2: semantic roles (--color-*, --surface-*, --text-*, --control-*)
- * Layer 3: components consume semantic roles. Pages must not introduce new raw values.
- *
- * The values below were lifted from the existing Console UI. This file normalizes the
- * current design; it does not redesign it.
- */
+@import "./palette.css";
+@import "./colors.css";
 
+/* Shared font, spacing, motion and control scales. */
 @theme {
   --font-sans: 'Plus Jakarta Sans', 'Pretendard Variable', Pretendard, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   --font-mono: 'JetBrains Mono', 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, 'Cascadia Code', Menlo, Consolas, monospace;
@@ -43,50 +36,9 @@
   --ds-font-weight-semibold: 600;
   --ds-font-weight-bold: 700;
 
-  /* Layer 2: brand and surfaces. */
-  --color-primary: #00b4d8;
-  --color-primary-dark: #0891b2;
-  --color-secondary: #8b5cf6;
-  --color-accent: #f59e0b;
-  --color-background: #040711;
-  --color-surface: #0b111d;
-  --color-surface-hover: #141c2b;
-  --color-border: #1e293b;
-  --color-text: #e2e8f0;
-  --color-text-muted: #94a3b8;
-  --color-text-bright: #f1f5f9;
-  --color-text-dim: #7f8ea3;
-
-  --surface-canvas: #070b14;
-  --surface-raised-1: #101827;
-  --surface-raised-2: #152033;
-
-  /* Layer 2: interaction and status roles. */
   --motion-fast: 140ms;
   --motion-base: 220ms;
   --ease-enter: cubic-bezier(.16, 1, .3, 1);
-  --color-action-primary: #00b4d8;
-  --color-action-primary-soft: rgba(0, 180, 216, 0.12);
-  --color-focus-ring: #67e8f9;
-  --color-status-success: #34d399;
-  --color-status-progress: #60a5fa;
-  --color-status-warning: #fbbf24;
-  --color-status-danger: #fb7185;
-  --color-status-neutral: #94a3b8;
-  --color-deployment: #60a5fa;
-  --color-identity-code: #22d3ee;
-  --color-identity-test: #34d399;
-  --color-identity-docs: #7dd3fc;
-  --color-identity-review: #fbbf24;
-  --color-identity-sugo: #a78bfa;
-
-  /* Console log roles. */
-  --color-agent: #00b4d8;
-  --color-warn: #f59e0b;
-  --color-info: #10b981;
-  --color-syst: #94a3b8;
-  --color-ok: #10b981;
-  --color-danger: #fb7185;
 
   /* Component contracts. These alias the current Console proportions. */
   --control-height-xs: 1.75rem;

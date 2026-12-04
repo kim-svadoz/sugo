@@ -1,0 +1,50 @@
+/* ──── Skills/Harness/Settings/Playbook 공용 유틸 ──────────────────── */
+.ck-pill {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  padding: 0.1rem 0.5rem; border-radius: 999px;
+  border: 1px solid var(--color-border);
+  font-size: 0.68rem; font-family: var(--font-mono); letter-spacing: 0.02em;
+}
+.ck-btn {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-surface); color: var(--color-text);
+  font-size: 0.8rem; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.ck-btn:hover:not(:disabled) { border-color: var(--color-primary); box-shadow: 0 0 14px rgba(0, 180, 216, 0.25); }
+.ck-btn:disabled { opacity: 0.45; }
+.ck-btn-primary { border-color: rgba(0, 180, 216, 0.6); color: #7de3ff; background: rgba(0, 180, 216, 0.08); }
+.ck-input {
+  border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-background); color: var(--color-text);
+  padding: 0.35rem 0.6rem; font-size: 0.82rem; outline: none;
+}
+.ck-input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 2px rgba(0, 180, 216, 0.18); }
+
+.md-body { font-size: 0.9rem; line-height: 1.65; color: #cbd5e1; }
+.md-body h1, .md-body h2, .md-body h3, .md-body h4 { color: #e5e7eb; font-weight: 700; margin: 1.1em 0 0.5em; line-height: 1.25; }
+.md-body h1 { font-size: 1.4rem; color: var(--color-primary); }
+.md-body h2 { font-size: 1.15rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.25em; }
+.md-body h3 { font-size: 1rem; }
+.md-body p { margin: 0.6em 0; }
+.md-body a { color: #7de3ff; text-decoration: underline; text-underline-offset: 2px; }
+.md-body ul, .md-body ol { margin: 0.5em 0; padding-left: 1.4em; }
+.md-body ul { list-style: disc; }
+.md-body ol { list-style: decimal; }
+.md-body li { margin: 0.2em 0; }
+.md-body code { font-family: var(--font-mono); font-size: 0.82em; background: rgba(0, 180, 216, 0.1); color: #7de3ff; padding: 0.08em 0.4em; border-radius: 4px; }
+.md-body pre { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px; padding: 0.8em 1em; overflow-x: auto; margin: 0.8em 0; }
+.md-body pre code { background: none; color: #cbd5e1; padding: 0; }
+.md-body blockquote { border-left: 3px solid var(--color-primary); padding-left: 0.9em; color: #94a3b8; margin: 0.8em 0; }
+.md-body table { width: 100%; border-collapse: collapse; margin: 0.8em 0; font-size: 0.85em; }
+.md-body th, .md-body td { border: 1px solid var(--color-border); padding: 0.4em 0.6em; text-align: left; }
+.md-body th { background: rgba(0, 180, 216, 0.08); color: #7de3ff; }
+
+/* 체크포인트 카드처럼 좁은 미리보기 영역에서 쓰는 축소판 — .md-body보다 더 구체적이라
+   레이어 순서와 무관하게 이긴다(Tailwind text-[Npx] 유틸은 @layer 안에 있어서 plain CSS인
+   .md-body에 항상 진다 — 그래서 카드마다 폰트가 들쭉날쭉해 보인다). */
+.md-body.md-body-compact { font-size: 12px; line-height: 1.5; }
+.md-body.md-body-compact h1, .md-body.md-body-compact h2, .md-body.md-body-compact h3, .md-body.md-body-compact h4 { font-size: 1em; margin: 0.3em 0; }
+
+/* 구 이름 별칭 — violet 계열을 쓰던 기존 코드 호환. */
+.neon-border-violet { border-color: rgba(139, 92, 246, 0.5) !important; box-shadow: 0 0 15px rgba(139, 92, 246, 0.25) !important; }

@@ -17,7 +17,7 @@ export function FoundationsPage() {
 
     <Section title="Principles">
       <ol className="fd-rules text-body-role">
-        <li>값의 정본은 <code>styles/tokens.css</code> 하나다.</li>
+        <li>색상 원시값은 <code>palette.css</code>, 화면에서 쓰는 역할은 <code>colors.css</code>에 둡니다.</li>
         <li>화면은 색·크기 값 대신 역할 토큰과 <code>shared/ui</code> 컴포넌트를 쓴다.</li>
         <li>기존 Sugo 화면의 계산값과 비율은 디자인 시스템보다 우선한다.</li>
         <li>변경 전후 route·overlay·component snapshots이 같아야 한다.</li>

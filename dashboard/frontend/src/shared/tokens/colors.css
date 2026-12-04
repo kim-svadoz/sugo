@@ -1,0 +1,38 @@
+/* Semantic color roles consumed by Console surfaces and controls. */
+:root {
+  --color-primary: var(--palette-cyan-500);
+  --color-primary-dark: var(--palette-cyan-600);
+  --color-secondary: var(--palette-violet-500);
+  --color-accent: var(--palette-amber-500);
+  --color-background: var(--palette-ink-950);
+  --color-surface: var(--palette-ink-900);
+  --color-surface-hover: var(--palette-ink-750);
+  --color-border: var(--palette-slate-800);
+  --color-text: var(--palette-slate-200);
+  --color-text-muted: var(--palette-slate-400);
+  --color-text-bright: var(--palette-slate-100);
+  --color-text-dim: var(--palette-slate-450);
+  --surface-canvas: var(--palette-ink-925);
+  --surface-raised-1: var(--palette-ink-800);
+  --surface-raised-2: var(--palette-ink-700);
+  --color-action-primary: var(--palette-cyan-500);
+  --color-action-primary-soft: var(--palette-cyan-500-alpha-12);
+  --color-focus-ring: var(--palette-cyan-300);
+  --color-status-success: var(--palette-emerald-400);
+  --color-status-progress: var(--palette-blue-400);
+  --color-status-warning: var(--palette-amber-400);
+  --color-status-danger: var(--palette-rose-400);
+  --color-status-neutral: var(--palette-slate-400);
+  --color-deployment: var(--palette-blue-400);
+  --color-identity-code: var(--palette-cyan-400);
+  --color-identity-test: var(--palette-emerald-400);
+  --color-identity-docs: var(--palette-sky-300);
+  --color-identity-review: var(--palette-amber-400);
+  --color-identity-sugo: var(--palette-violet-400);
+  --color-agent: var(--palette-cyan-500);
+  --color-warn: var(--palette-amber-500);
+  --color-info: var(--palette-emerald-500);
+  --color-syst: var(--palette-slate-400);
+  --color-ok: var(--palette-emerald-500);
+  --color-danger: var(--palette-rose-400);
+}

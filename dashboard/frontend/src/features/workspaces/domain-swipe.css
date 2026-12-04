@@ -1,0 +1,13 @@
+.domain-swipe-slide {
+  transform: translate3d(calc(var(--domain-swipe-position) + var(--domain-swipe-offset, 0%)), 0, 0);
+  transition: transform 230ms cubic-bezier(.2, .8, .25, 1);
+}
+.domain-swipe[data-dragging] { cursor: grabbing; }
+.domain-swipe[data-dragging] .domain-swipe-slide { transition: none; }
+.domain-swipe-button {
+  @apply inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-cyan-300/15 bg-slate-950/60 px-2.5 text-xs font-medium text-slate-200 outline-none hover:border-cyan-300/40 focus-visible:ring-2 focus-visible:ring-cyan-300/70;
+}
+.domain-swipe-button[aria-disabled="true"] { opacity: .4; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .domain-swipe-slide { transition: none; }
+}

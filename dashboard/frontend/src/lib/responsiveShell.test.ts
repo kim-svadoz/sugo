@@ -51,7 +51,7 @@ describe("responsive dashboard shell", () => {
   });
 
   it("reduces heading density when the viewport is short", () => {
-    const css = source("../index.css");
+    const css = source("../app/shell.css");
     expect(css).toContain("@media (max-height: 900px)");
     expect(css).toContain(".page-heading");
     expect(css).toContain("@media (min-width: 2100px)");

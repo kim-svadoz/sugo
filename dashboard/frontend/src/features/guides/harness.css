@@ -1,0 +1,6 @@
+/* Harness 본문은 긴 규칙을 읽는 화면이다. 일반 문서보다 제목과 본문 대비를 차분하게 유지한다. */
+.harness-rule-body { font-size: 0.82rem; line-height: 1.62; color: var(--color-text-muted); }
+.harness-rule-body h1 { font-size: 1.3rem; margin-top: 0.45em; }
+.harness-rule-body h2 { font-size: 1rem; margin-top: 1.25em; }
+.harness-rule-body h3 { font-size: 0.9rem; }
+.harness-rule-body li { margin: 0.15em 0; }
