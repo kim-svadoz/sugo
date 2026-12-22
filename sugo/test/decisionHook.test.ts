@@ -16,6 +16,13 @@ async function call(handler: (args: unknown) => Promise<any>, args: unknown) {
   return { isError: !!res.isError, data: JSON.parse(res.content[0].text) };
 }
 
+/** Claude 대화 기록에서 결정 요청 도구를 호출한 줄. */
+function requestLine(sessionId: string, action = "request_review_confirmation"): string {
+  return JSON.stringify({ type: "assistant", message: { role: "assistant", content: [
+    { type: "tool_use", name: "mcp__plugin_sugo_sugo__sugo_roadmap", input: { action, sessionId } },
+  ] } });
+}
+
 let home: string;
 let project: string;
 let dashboard: Server | null = null;
@@ -75,22 +82,37 @@ describe("결정 대기 정지 훅", () => {
   it("결정이 늦게 와도 기다렸다가 정지를 막고 재개를 지시한다", async () => {
     const { sessionId, taskId } = await blockedSession();
     setTimeout(() => { decision = { response: "승인자는 팀장입니다.", answered_by: "tester", answered_at: "2026-11-16T05:00:00.000Z" }; }, 60);
-    const result = await waitForDecisionOnStop({ transcript: `{"sessionId":"${sessionId}"}`, waitMs: 5_000, pollMs: 10 });
+    const result = await waitForDecisionOnStop({ transcript: requestLine(sessionId, "block_for_human"), waitMs: 5_000, pollMs: 10 });
     expect(result?.decision).toBe("block");
     expect(result?.reason).toContain(`sugo_roadmap(action:"resume_with_decision", workspace:"team-a", id:"${taskId}", sessionId:"${sessionId}")`);
     expect(result?.reason).toContain("승인자는 팀장입니다.");
   });
 
+  it("sugo 세션 ID가 대화에 적혀 있기만 하고 결정을 요청하지 않았으면 재개를 지시하지 않는다", async () => {
+    const { sessionId } = await blockedSession();
+    decision = { response: "확인, 진행", answered_by: "tester", answered_at: "2026-11-16T05:00:00.000Z" };
+    const transcript = [
+      JSON.stringify({ type: "user", message: { role: "user", content: `sessionId "${sessionId}" 재개해줘` } }),
+      JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", content: requestLine(sessionId) }] } }),
+      requestLine(sessionId, "resume_with_decision"),
+      requestLine("plan-other"),
+      `잘린 줄 ${sessionId}`,
+    ].join("\n");
+    expect(await waitForDecisionOnStop({ transcript, waitMs: 50, pollMs: 10 })).toBeNull();
+    const own = await waitForDecisionOnStop({ transcript: `${transcript}\n${requestLine(sessionId)}`, waitMs: 50, pollMs: 10 });
+    expect(own?.decision).toBe("block");
+  });
+
   it("상한 시간 안에 결정이 없으면 정지를 허용한다", async () => {
     const { sessionId } = await blockedSession();
-    expect(await waitForDecisionOnStop({ transcript: sessionId, waitMs: 50, pollMs: 10 })).toBeNull();
+    expect(await waitForDecisionOnStop({ transcript: requestLine(sessionId), waitMs: 50, pollMs: 10 })).toBeNull();
   });
 
   it("검토 마감 뒤에는 저장된 결정이 있어도 자동 조회하지 않는다", async () => {
     const { sessionId, taskId } = await blockedSession();
     let reads = 0;
     const result = await waitForDecisionOnStop({
-      transcript: sessionId, waitMs: 5_000, pollMs: 10,
+      transcript: requestLine(sessionId), waitMs: 5_000, pollMs: 10,
       pending: async () => [{
         sessionId, taskId, featureName: "로그인", workspace: "team-a",
         autoResumeUntil: "2026-01-01T00:00:00.000Z",
@@ -107,7 +129,7 @@ describe("결정 대기 정지 훅", () => {
     const resumed = await call(handleSugoRoadmap, { action: "resume_with_decision", workspace: "team-a", id: taskId, sessionId });
     expect(resumed.isError).toBe(false);
     expect(await pendingDecisions()).toEqual([]);
-    expect(await waitForDecisionOnStop({ transcript: sessionId, waitMs: 50, pollMs: 10 })).toBeNull();
+    expect(await waitForDecisionOnStop({ transcript: requestLine(sessionId), waitMs: 50, pollMs: 10 })).toBeNull();
   });
 });
 
@@ -124,7 +146,7 @@ describe("배포 번들 훅", () => {
   it("정지 훅은 대화 기록의 대기에 결정이 오면 정지를 막는 JSON을 내고, 입력 훅은 재개 안내를 한 번만 낸다", async () => {
     const { sessionId } = await blockedSession();
     const transcript = join(home, "transcript.jsonl");
-    writeFileSync(transcript, `{"type":"tool_use","input":{"sessionId":"${sessionId}"}}\n`);
+    writeFileSync(transcript, `${requestLine(sessionId)}\n`);
     setTimeout(() => { decision = { response: "승인자는 팀장입니다.", answered_by: "tester", answered_at: "2026-11-16T05:00:00.000Z" }; }, 300);
 
     const stopped = await runHook("stop", { session_id: "claude-a", transcript_path: transcript });

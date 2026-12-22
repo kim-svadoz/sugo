@@ -52,9 +52,33 @@ export function resumeInstruction(decision: ArrivedDecision): string {
   ].join("\n");
 }
 
-/** 이 대화에서 결정 대기를 만든 sugo 세션만 고른다. 다른 터미널의 대기 때문에 이 대화를 붙잡지 않는다. */
+const DECISION_REQUEST_ACTIONS = new Set(["request_review_confirmation", "block_for_human"]);
+
+/** 대화 기록 한 줄이 이 대화가 직접 호출한 결정 요청이면 그 sugo 세션 ID를 돌려준다. */
+function requestedSessionIds(line: string): string[] {
+  try {
+    const entry = JSON.parse(line) as { type?: string; message?: { content?: unknown } };
+    const content = entry.message?.content;
+    if (entry.type !== "assistant" || !Array.isArray(content)) return [];
+    return content.flatMap((item: { type?: string; name?: string; input?: { action?: string; sessionId?: string } }) =>
+      item?.type === "tool_use" && item.name?.endsWith("sugo_roadmap") && DECISION_REQUEST_ACTIONS.has(item.input?.action ?? "") && item.input?.sessionId
+        ? [item.input.sessionId] : []);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 이 대화에서 결정을 요청한 sugo 세션만 고른다. 다른 터미널의 대기 때문에 이 대화를 붙잡지 않는다.
+ * 붙여 넣은 재개 프롬프트나 파일 내용에 ID가 적힌 것은 요청으로 보지 않는다.
+ */
 export function decisionsOfTranscript(pending: PendingDecision[], transcript: string): PendingDecision[] {
-  return pending.filter((item) => transcript.includes(item.sessionId));
+  const mentioned = pending.filter((item) => transcript.includes(item.sessionId));
+  if (mentioned.length === 0) return [];
+  const requested = new Set(transcript.split("\n")
+    .filter((line) => mentioned.some((item) => line.includes(item.sessionId)))
+    .flatMap(requestedSessionIds));
+  return mentioned.filter((item) => requested.has(item.sessionId));
 }
 
 export interface StopOptions {

@@ -4207,8 +4207,22 @@ function resumeInstruction(decision) {
     `sugo_roadmap(action:"resume_with_decision", workspace:"${decision.workspace}", id:"${decision.taskId}", sessionId:"${decision.sessionId}")\uC744 \uD638\uCD9C\uD558\uACE0, \uB3CC\uB824\uBC1B\uC740 resumeAction\uBD80\uD130 \uAC19\uC740 sessionId\uB85C \uC774\uC5B4 \uAC00\uC138\uC694.`
   ].join("\n");
 }
+var DECISION_REQUEST_ACTIONS = /* @__PURE__ */ new Set(["request_review_confirmation", "block_for_human"]);
+function requestedSessionIds(line) {
+  try {
+    const entry = JSON.parse(line);
+    const content = entry.message?.content;
+    if (entry.type !== "assistant" || !Array.isArray(content)) return [];
+    return content.flatMap((item) => item?.type === "tool_use" && item.name?.endsWith("sugo_roadmap") && DECISION_REQUEST_ACTIONS.has(item.input?.action ?? "") && item.input?.sessionId ? [item.input.sessionId] : []);
+  } catch {
+    return [];
+  }
+}
 function decisionsOfTranscript(pending, transcript) {
-  return pending.filter((item) => transcript.includes(item.sessionId));
+  const mentioned = pending.filter((item) => transcript.includes(item.sessionId));
+  if (mentioned.length === 0) return [];
+  const requested = new Set(transcript.split("\n").filter((line) => mentioned.some((item) => line.includes(item.sessionId))).flatMap(requestedSessionIds));
+  return mentioned.filter((item) => requested.has(item.sessionId));
 }
 function isAutomaticWaitActive(item) {
   return !item.autoResumeUntil || Date.now() < Date.parse(item.autoResumeUntil);
