@@ -99,6 +99,21 @@ const activeShot = join(tmpdir(), "sugo-review-confirmation-active.png");
 await page.screenshot({ path: activeShot });
 console.log(activeShot);
 
+await panel.getByRole("button", { name: "승인하고 계속하기" }).click();
+await panel.getByRole("button", { name: "재개 프롬프트 복사" }).waitFor();
+assert.equal(await panel.getByRole("timer").count(), 0);
+assert.equal(await panel.getByText("사용자 승인 필요").count(), 0);
+assert.equal(await panel.getByRole("button", { name: "승인 저장됨" }).isDisabled(), true);
+const approvedShot = join(tmpdir(), "sugo-review-confirmation-approved.png");
+await page.screenshot({ path: approvedShot });
+console.log(approvedShot);
+spec.focus_task_blocker_decision = null;
+await page.reload({ waitUntil: "domcontentloaded" });
+await panel.getByRole("timer").waitFor();
+await panel.getByText("보고서를 확인했습니다").click();
+await panel.getByText("변경 파일을 확인했습니다").click();
+await panel.getByRole("checkbox", { name: "요청 사항 없음" }).click();
+
 await page.clock.fastForward(600_000);
 await panel.getByRole("button", { name: "승인 저장" }).waitFor();
 assert.equal(await panel.getByRole("timer").count(), 0);
