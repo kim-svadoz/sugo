@@ -29034,7 +29034,7 @@ function errorResult4(errorCode, message) {
 
 // src/version.ts
 function currentSugoVersion() {
-  return true ? "0.76.4" : "0.0.0-dev";
+  return true ? "0.76.5" : "0.0.0-dev";
 }
 
 // src/tools/sugoDelete.ts
@@ -33371,15 +33371,28 @@ var ASSERTION_FAILURES = /* @__PURE__ */ new Set([
 function attribute(tag, key) {
   return tag.match(new RegExp(`(?:^|\\s)${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`))?.slice(1).find((value) => value !== void 0);
 }
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function escapeXmlText(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function isReportedTest(name2, failureText, testClass, testMethod) {
+  const method = escapeRegExp(testMethod);
+  if (new RegExp(`^${method}(?:\\([^)]*\\)(?:\\[\\d+\\])?)?$`).test(name2)) return true;
+  return new RegExp(`^\\s*at (?:[^\\s(]*/)?${escapeRegExp(testClass)}\\.${method}\\(`, "m").test(failureText);
+}
 function hasContractAssertionFailure(xml, testId) {
-  const report = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<system-(out|err)\b[^>]*>[\s\S]*?<\/system-\1>/g, "");
+  const [testClass, testMethod, extra] = testId.split("#");
+  if (!testClass || !testMethod || extra !== void 0) return false;
+  const report = xml.replace(/<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->/g, (_, cdata) => escapeXmlText(cdata ?? "")).replace(/<system-(out|err)\b[^>]*>[\s\S]*?<\/system-\1>/g, "");
   if (!/^\s*(?:<\?xml[^?]*\?>\s*)?<testsuites?\b/.test(report) || /<!DOCTYPE/i.test(report)) return false;
   for (const test of report.matchAll(/<testcase\b([^>]*?)(?<!\/)>([\s\S]*?)<\/testcase>/g)) {
     const className = attribute(test[1], "classname");
     const name2 = attribute(test[1], "name");
-    if (!className || !name2 || `${className}#${name2}` !== testId || /<(?:error|skipped)\b/.test(test[2])) continue;
-    const failure = test[2].match(/<failure\b([^>]*)>/);
-    if (failure && ASSERTION_FAILURES.has(attribute(failure[1], "type") ?? "")) return true;
+    if (className !== testClass || !name2 || /<(?:error|skipped)\b/.test(test[2])) continue;
+    const failure = test[2].match(/<failure\b([^>]*)>([^<]*)/);
+    if (failure && ASSERTION_FAILURES.has(attribute(failure[1], "type") ?? "") && isReportedTest(name2, failure[2], testClass, testMethod)) return true;
   }
   return false;
 }
@@ -33439,7 +33452,7 @@ var sugoRecordContractEvidenceInputSchema = {
   phase: external_exports.enum(["red", "green"]).describe("red=\uAD6C\uD604 \uC804 \uC2E4\uD328 \uD655\uC778, green=\uAD6C\uD604 \uD6C4 \uD1B5\uACFC \uD655\uC778"),
   command: external_exports.string().optional().describe("\uC9C1\uC811 \uC2E4\uD589\uD558\uC9C0 \uC54A\uB294 \uC99D\uAC70\uC758 \uC2E4\uD589 \uBA85\uB839"),
   reportPath: external_exports.string().optional().describe("red \uC99D\uAC70\uC758 \uD504\uB85C\uC81D\uD2B8 \uB0B4 JUnit XML \uB9AC\uD3EC\uD2B8 \uACBD\uB85C"),
-  testId: external_exports.string().optional().describe("\uB9AC\uD3EC\uD2B8\uC5D0\uC11C \uAC80\uC99D\uD560 \uC815\uD655\uD55C classname#name"),
+  testId: external_exports.string().optional().describe("\uB9AC\uD3EC\uD2B8\uC5D0\uC11C \uAC80\uC99D\uD560 \uD14C\uC2A4\uD2B8\uC758 classname#\uBA54\uC11C\uB4DC\uBA85. @DisplayName\uC774 \uC788\uC5B4\uB3C4 Java \uBA54\uC11C\uB4DC\uBA85\uC744 \uC4F4\uB2E4"),
   runner: external_exports.enum(["gradle", "maven"]).optional().describe("JVM red: Sugo\uAC00 \uC9C0\uC815 \uD14C\uC2A4\uD2B8\uB97C \uC9C1\uC811 \uC2E4\uD589\uD560 \uBE4C\uB4DC \uB3C4\uAD6C"),
   exitCode: external_exports.number().optional().describe("\uC9C1\uC811 \uC2E4\uD589\uD558\uC9C0 \uC54A\uB294 \uC99D\uAC70\uC758 \uD504\uB85C\uC138\uC2A4 \uC885\uB8CC\uCF54\uB4DC")
 };
@@ -33460,7 +33473,7 @@ async function handleSugoRecordContractEvidence(rawArgs) {
         return errorResult10("CONTRACT_RED_STAGE_REQUIRED", "\uACC4\uC57D \uD14C\uC2A4\uD2B8 red \uC2E4\uD589\uC740 \uCDE8\uC18C\uB418\uC9C0 \uC54A\uC740 \uAD6C\uD604 \uC804 \uACC4\uC57D \uD14C\uC2A4\uD2B8 \uB2E8\uACC4\uC5D0\uC11C\uB9CC \uAC00\uB2A5\uD569\uB2C8\uB2E4.");
       }
       const result3 = args2.runner && args2.reportPath && args2.testId ? await executeContractRed(session.projectPath, args2.runner, args2.reportPath, args2.testId) : null;
-      if (!result3) return errorResult10("CONTRACT_ASSERTION_FAILURE_REQUIRED", "runner(gradle \uB610\uB294 maven), reportPath\uC640 classname#name \uD615\uC2DD\uC758 testId\uB97C \uC804\uB2EC\uD558\uC138\uC694. Sugo\uAC00 \uD14C\uC2A4\uD2B8\uB97C \uC2E4\uD589\uD558\uACE0 \uC774\uBC88 \uC2E4\uD589\uC5D0\uC11C \uC0C8\uB85C \uC791\uC131\uB41C JUnit \uB9AC\uD3EC\uD2B8\uC758 assertion \uC2E4\uD328\uB9CC red\uB85C \uAE30\uB85D\uD569\uB2C8\uB2E4.");
+      if (!result3) return errorResult10("CONTRACT_ASSERTION_FAILURE_REQUIRED", "runner(gradle \uB610\uB294 maven), reportPath\uC640 classname#\uBA54\uC11C\uB4DC\uBA85 \uD615\uC2DD\uC758 testId\uB97C \uC804\uB2EC\uD558\uC138\uC694. @DisplayName\uC774 \uC788\uC5B4\uB3C4 \uAD04\uD638 \uC5C6\uB294 Java \uBA54\uC11C\uB4DC\uBA85\uC744 \uC501\uB2C8\uB2E4. Sugo\uAC00 \uD14C\uC2A4\uD2B8\uB97C \uC2E4\uD589\uD558\uACE0 \uC774\uBC88 \uC2E4\uD589\uC5D0\uC11C \uC0C8\uB85C \uC791\uC131\uB41C JUnit \uB9AC\uD3EC\uD2B8\uC758 assertion \uC2E4\uD328\uB9CC red\uB85C \uAE30\uB85D\uD569\uB2C8\uB2E4.");
       exitCode = result3.exitCode;
     } else if (jvmProject || args2.reportPath || args2.testId) {
       if (args2.exitCode === 0 || !args2.reportPath || !args2.testId || !await readContractAssertionFailure(
@@ -33469,7 +33482,7 @@ async function handleSugoRecordContractEvidence(rawArgs) {
         args2.testId,
         session.data.chainInfo.contractStartedAt ?? session.startedAt
       )) {
-        return errorResult10("CONTRACT_ASSERTION_FAILURE_REQUIRED", "\uC9C0\uC815\uD55C \uD14C\uC2A4\uD2B8\uC758 assertion \uC2E4\uD328\uB97C \uD604\uC7AC \uC2E4\uD589\uC758 JUnit XML\uC5D0\uC11C \uD655\uC778\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. reportPath\uC640 classname#name \uD615\uC2DD\uC758 testId\uB97C \uC804\uB2EC\uD558\uC138\uC694. \uCEF4\uD30C\uC77C \uBC0F \uC2E4\uD589 \uD658\uACBD \uC624\uB958\uB294 red\uB85C \uAE30\uB85D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+        return errorResult10("CONTRACT_ASSERTION_FAILURE_REQUIRED", "\uC9C0\uC815\uD55C \uD14C\uC2A4\uD2B8\uC758 assertion \uC2E4\uD328\uB97C \uD604\uC7AC \uC2E4\uD589\uC758 JUnit XML\uC5D0\uC11C \uD655\uC778\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. reportPath\uC640 classname#\uBA54\uC11C\uB4DC\uBA85 \uD615\uC2DD\uC758 testId\uB97C \uC804\uB2EC\uD558\uC138\uC694. @DisplayName\uC774 \uC788\uC5B4\uB3C4 \uAD04\uD638 \uC5C6\uB294 Java \uBA54\uC11C\uB4DC\uBA85\uC744 \uC501\uB2C8\uB2E4. \uCEF4\uD30C\uC77C \uBC0F \uC2E4\uD589 \uD658\uACBD \uC624\uB958\uB294 red\uB85C \uAE30\uB85D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
       }
     }
   }

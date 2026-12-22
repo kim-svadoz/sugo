@@ -4,6 +4,10 @@ Plugin과 Console은 버전을 따로 매기고 독립 배포합니다. 설치�
 
 ## [Unreleased]
 
+## [Plugin 0.76.5] - 2026-12-22
+
+- Gradle의 JUnit 5 테스트와 `@DisplayName`이 붙은 테스트도 계약 테스트 red로 기록할 수 있습니다.
+
 ## [Plugin 0.76.4 / Console 0.68.8] - 2026-12-03
 
 - Git 작업은 기준 커밋과 변경 파일을 확인할 수 있을 때만 완료 처리합니다.

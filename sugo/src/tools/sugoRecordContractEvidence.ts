@@ -12,7 +12,7 @@ export const sugoRecordContractEvidenceInputSchema = {
   phase: z.enum(["red", "green"]).describe("red=구현 전 실패 확인, green=구현 후 통과 확인"),
   command: z.string().optional().describe("직접 실행하지 않는 증거의 실행 명령"),
   reportPath: z.string().optional().describe("red 증거의 프로젝트 내 JUnit XML 리포트 경로"),
-  testId: z.string().optional().describe("리포트에서 검증할 정확한 classname#name"),
+  testId: z.string().optional().describe("리포트에서 검증할 테스트의 classname#메서드명. @DisplayName이 있어도 Java 메서드명을 쓴다"),
   runner: z.enum(["gradle", "maven"]).optional().describe("JVM red: Sugo가 지정 테스트를 직접 실행할 빌드 도구"),
   exitCode: z.number().optional().describe("직접 실행하지 않는 증거의 프로세스 종료코드"),
 };
@@ -43,13 +43,13 @@ export async function handleSugoRecordContractEvidence(rawArgs: unknown) {
       const result = args.runner && args.reportPath && args.testId
         ? await executeContractRed(session.projectPath, args.runner, args.reportPath, args.testId)
         : null;
-      if (!result) return errorResult("CONTRACT_ASSERTION_FAILURE_REQUIRED", "runner(gradle 또는 maven), reportPath와 classname#name 형식의 testId를 전달하세요. Sugo가 테스트를 실행하고 이번 실행에서 새로 작성된 JUnit 리포트의 assertion 실패만 red로 기록합니다.");
+      if (!result) return errorResult("CONTRACT_ASSERTION_FAILURE_REQUIRED", "runner(gradle 또는 maven), reportPath와 classname#메서드명 형식의 testId를 전달하세요. @DisplayName이 있어도 괄호 없는 Java 메서드명을 씁니다. Sugo가 테스트를 실행하고 이번 실행에서 새로 작성된 JUnit 리포트의 assertion 실패만 red로 기록합니다.");
       exitCode = result.exitCode;
     } else if (jvmProject || args.reportPath || args.testId) {
       if (args.exitCode === 0 || !args.reportPath || !args.testId || !await readContractAssertionFailure(
         session.projectPath, args.reportPath, args.testId, session.data.chainInfo.contractStartedAt ?? session.startedAt,
       )) {
-        return errorResult("CONTRACT_ASSERTION_FAILURE_REQUIRED", "지정한 테스트의 assertion 실패를 현재 실행의 JUnit XML에서 확인할 수 없습니다. reportPath와 classname#name 형식의 testId를 전달하세요. 컴파일 및 실행 환경 오류는 red로 기록할 수 없습니다.");
+        return errorResult("CONTRACT_ASSERTION_FAILURE_REQUIRED", "지정한 테스트의 assertion 실패를 현재 실행의 JUnit XML에서 확인할 수 없습니다. reportPath와 classname#메서드명 형식의 testId를 전달하세요. @DisplayName이 있어도 괄호 없는 Java 메서드명을 씁니다. 컴파일 및 실행 환경 오류는 red로 기록할 수 없습니다.");
       }
     }
   }
